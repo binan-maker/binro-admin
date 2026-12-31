@@ -1,0 +1,11 @@
+import type { Metadata } from "next";
+import { CustomerListView } from "@/components/customers";
+
+export const metadata: Metadata = {
+  title: "Customers",
+  description: "Manage PG owner accounts and their associated properties.",
+};
+
+export default function CustomersPage() {
+  return <CustomerListView />;
+}
