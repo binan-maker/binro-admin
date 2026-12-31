@@ -118,7 +118,7 @@ export interface CustomerReport {
   suspendedCustomers: number;
   activeSubscriptions: number;
   expiredSubscriptions: number;
-  awaitingOnboarding: number;
+  incompleteSetup: number;
   growthSeries: ReadonlyArray<{ monthKey: string; label: string; count: number; cumulative: number }>;
   byAccountStatus: readonly NamedCountItem[];
   bySubscriptionStatus: readonly NamedCountItem[];

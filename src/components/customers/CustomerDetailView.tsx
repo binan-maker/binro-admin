@@ -30,11 +30,11 @@ import {
   ACCOUNT_STATUS_LABELS,
   ACCOUNT_STATUS_VARIANTS,
   BUSINESS_TYPE_LABELS,
-  ONBOARDING_STATUS_LABELS,
-  ONBOARDING_STATUS_VARIANTS,
   PAYMENT_METHOD_LABELS,
   PAYMENT_STATUS_LABELS,
   PAYMENT_STATUS_VARIANTS,
+  SETUP_STATUS_LABELS,
+  SETUP_STATUS_VARIANTS,
   SUBSCRIPTION_LIFECYCLE_LABELS,
   SUBSCRIPTION_LIFECYCLE_VARIANTS,
   SUBSCRIPTION_STATUS_LABELS,
@@ -46,9 +46,8 @@ import {
   TICKET_PRIORITY_VARIANTS,
   TICKET_STATUS_LABELS,
   TICKET_STATUS_VARIANTS,
-  WORKFLOW_ONBOARDING_STATUS_LABELS,
-  WORKFLOW_ONBOARDING_STATUS_VARIANTS,
   cn,
+  computeCustomerSetupSummary,
   computeCustomerTotals,
   computeSubscriptionFinancials,
   computeSupportTicketsSummary,
@@ -95,6 +94,11 @@ export function CustomerDetailView() {
   const {
     getCustomerById,
     getPropertiesByCustomerId,
+    propertyRecords,
+    floors,
+    rooms,
+    beds,
+    tenants,
     getTenantsByCustomerId,
     getPaymentsByCustomerId,
     getSubscriptionsByCustomerId,
@@ -103,7 +107,6 @@ export function CustomerDetailView() {
     refundRecords,
     getSupportByCustomerId,
     getActivityLogsByCustomerId,
-    getOnboardingByCustomerId,
     updateCustomer,
     changeAccountStatus,
   } = useCustomers();
@@ -130,7 +133,7 @@ export function CustomerDetailView() {
           <EmptyState
             icon={Building2}
             title="Customer record not found"
-            description={`No demo customer matches ID "${customerId}". If you added a customer earlier and reloaded the page, remember Stage 4 uses temporary in-memory demo data.`}
+            description={`No customer matches ID "${customerId}".`}
             action={
               <Link
                 href="/customers"
@@ -153,7 +156,14 @@ export function CustomerDetailView() {
   const customerSubscriptions = getSubscriptionsByCustomerId(customer.id);
   const supportItems = getSupportByCustomerId(customer.id);
   const customerAuditLogs = getActivityLogsByCustomerId(customer.id);
-  const onboardingItems = getOnboardingByCustomerId(customer.id);
+  const setupSummary = computeCustomerSetupSummary(
+    customer.id,
+    propertyRecords,
+    floors,
+    rooms,
+    beds,
+    tenants,
+  );
 
   const fullAddress = [
     customer.businessAddress,
@@ -216,11 +226,8 @@ export function CustomerDetailView() {
                 Subscription:{" "}
                 {SUBSCRIPTION_STATUS_LABELS[customer.subscriptionStatus]}
               </StatusTag>
-              <StatusTag
-                variant={ONBOARDING_STATUS_VARIANTS[customer.onboardingStatus]}
-              >
-                Onboarding:{" "}
-                {ONBOARDING_STATUS_LABELS[customer.onboardingStatus]}
+              <StatusTag variant={SETUP_STATUS_VARIANTS[setupSummary.status]}>
+                {SETUP_STATUS_LABELS[setupSummary.status]}
               </StatusTag>
             </div>
 
@@ -315,7 +322,7 @@ export function CustomerDetailView() {
                   {metric.value}
                 </p>
                 <p className="mt-1 text-[11px] text-subtle-foreground">
-                  Demo aggregate
+                  Summary
                 </p>
               </SurfaceCard>
             );
@@ -390,9 +397,9 @@ export function CustomerDetailView() {
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-xs text-muted-foreground">Onboarding</dt>
+                  <dt className="text-xs text-muted-foreground">Setup Status</dt>
                   <dd className="mt-0.5 text-foreground">
-                    {ONBOARDING_STATUS_LABELS[customer.onboardingStatus]}
+                    {SETUP_STATUS_LABELS[setupSummary.status]}
                   </dd>
                 </div>
                 <div className="sm:col-span-2">
@@ -423,72 +430,162 @@ export function CustomerDetailView() {
                   <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
                 <Link
-                  href={`/onboarding/new?customer=${customer.id}`}
+                  href={`/properties?customer=${customer.id}`}
                   className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-surface px-3 text-xs font-medium text-brand transition-colors hover:bg-surface-muted"
                 >
-                  Start Onboarding
+                  Manage Properties
                   <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                 </Link>
               </div>
             </SurfaceCard>
 
-            <SurfaceCard className="space-y-4 bg-surface lg:col-span-2">
+            <SurfaceCard className="space-y-5 bg-surface lg:col-span-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 className="text-sm font-semibold text-foreground">
-                    Onboarding History ({onboardingItems.length})
-                  </h2>
-                  <p className="text-xs text-muted-foreground">
-                    Assisted onboarding records linked to this customer account.
-                  </p>
-                </div>
-                <Link
-                  href={`/onboarding/new?customer=${customer.id}`}
-                  className="inline-flex items-center gap-1 text-xs font-medium text-brand hover:opacity-80"
-                >
-                  New Onboarding
-                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                </Link>
+                <h2 className="text-sm font-semibold text-foreground">
+                  Setup Overview
+                </h2>
+                <StatusTag variant={SETUP_STATUS_VARIANTS[setupSummary.status]}>
+                  {SETUP_STATUS_LABELS[setupSummary.status]}
+                </StatusTag>
               </div>
 
-              {onboardingItems.length === 0 ? (
-                <p className="text-xs text-muted-foreground">
-                  No onboarding workflows created for this customer yet.
-                </p>
-              ) : (
-                <ul className="divide-y divide-border rounded-lg border border-border">
-                  {onboardingItems.map((record) => (
-                    <li
-                      key={record.id}
-                      className="flex flex-wrap items-center justify-between gap-3 bg-surface px-4 py-3 text-sm"
-                    >
-                      <div className="flex flex-wrap items-center gap-2.5">
-                        <Link
-                          href={`/onboarding/${record.id}`}
-                          className="font-mono text-xs font-medium text-brand hover:underline"
-                        >
-                          {record.id}
-                        </Link>
-                        <StatusTag
-                          variant={WORKFLOW_ONBOARDING_STATUS_VARIANTS[record.status]}
-                        >
-                          {WORKFLOW_ONBOARDING_STATUS_LABELS[record.status]}
-                        </StatusTag>
-                        <span className="text-xs text-muted-foreground">
-                          Created {formatShortDate(record.createdAt)}
-                        </span>
-                      </div>
-                      <Link
-                        href={`/onboarding/${record.id}`}
-                        className="inline-flex items-center gap-1 text-xs font-medium text-foreground hover:text-brand"
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+                {[
+                  {
+                    label: "PROPERTY",
+                    count: setupSummary.propertiesCount,
+                    filledText: `${setupSummary.propertiesCount} created`,
+                    emptyText: "Property not created yet",
+                    done: setupSummary.propertiesCount > 0,
+                  },
+                  {
+                    label: "FLOORS",
+                    count: setupSummary.floorsCount,
+                    filledText: `${setupSummary.floorsCount} configured`,
+                    emptyText:
+                      setupSummary.propertiesCount === 0
+                        ? "Property not created yet"
+                        : "Floors have not been added yet",
+                    done: setupSummary.floorsCount > 0,
+                  },
+                  {
+                    label: "ROOMS",
+                    count: setupSummary.roomsCount,
+                    filledText: `${setupSummary.roomsCount} created`,
+                    emptyText:
+                      setupSummary.propertiesCount === 0
+                        ? "Property not created yet"
+                        : "Rooms have not been configured yet",
+                    done: setupSummary.roomsCount > 0,
+                  },
+                  {
+                    label: "BEDS",
+                    count: setupSummary.bedsCount,
+                    filledText: `${setupSummary.bedsCount} configured`,
+                    emptyText:
+                      setupSummary.propertiesCount === 0
+                        ? "Property not created yet"
+                        : setupSummary.roomsCount === 0
+                          ? "Rooms have not been configured yet"
+                          : "Beds have not been configured yet",
+                    done: setupSummary.bedsCount > 0,
+                  },
+                  {
+                    label: "TENANTS",
+                    count: setupSummary.tenantsCount,
+                    filledText: `${setupSummary.tenantsCount} added`,
+                    emptyText:
+                      setupSummary.propertiesCount === 0
+                        ? "Property not created yet"
+                        : setupSummary.roomsCount === 0
+                          ? "Rooms have not been configured yet"
+                          : setupSummary.bedsCount === 0
+                            ? "Beds have not been configured yet"
+                            : "No tenants have been added yet",
+                    done: setupSummary.tenantsCount > 0,
+                  },
+                ].map((step) => (
+                  <div
+                    key={step.label}
+                    className="rounded-xl border border-border bg-surface px-4 py-3.5"
+                  >
+                    <p className="text-[11px] font-medium tracking-[0.06em] text-muted-foreground">
+                      {step.label}
+                    </p>
+                    <p className="mt-2 text-sm font-medium text-foreground tabular-nums">
+                      {step.done ? step.filledText : step.emptyText}
+                    </p>
+                  </div>
+                ))}
+              </div>
+
+              {setupSummary.properties.length > 0 ? (
+                <div className="space-y-2.5 border-t border-border pt-4">
+                  <p className="text-xs font-medium text-muted-foreground">
+                    Property-level status
+                  </p>
+                  <ul className="divide-y divide-border/70 rounded-xl border border-border">
+                    {setupSummary.properties.map((prop) => (
+                      <li
+                        key={prop.propertyId}
+                        className="flex flex-col gap-2.5 bg-surface px-4 py-3 text-xs sm:flex-row sm:items-center sm:justify-between"
                       >
-                        View Details
-                        <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              )}
+                        <div className="min-w-0">
+                          <Link
+                            href={`/properties/${prop.propertyId}`}
+                            className="text-[13px] font-medium text-foreground transition-colors hover:text-brand"
+                          >
+                            {prop.propertyName}
+                          </Link>
+                          <p className="mt-0.5 text-muted-foreground tabular-nums">
+                            {prop.floorsCount} floors · {prop.roomsCount} rooms ·{" "}
+                            {prop.bedsCount} beds · {prop.tenantsCount} tenants
+                          </p>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-3">
+                          <StatusTag variant={SETUP_STATUS_VARIANTS[prop.status]}>
+                            {SETUP_STATUS_LABELS[prop.status]}
+                          </StatusTag>
+                          <Link
+                            href={`/properties/${prop.propertyId}`}
+                            className="inline-flex items-center gap-1 font-medium text-brand hover:underline"
+                          >
+                            Open
+                            <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                          </Link>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+
+              <div className="flex flex-wrap items-center gap-2 border-t border-border pt-4">
+                <Link
+                  href={`/properties?customer=${customer.id}`}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-surface px-3 text-xs font-medium text-foreground transition-colors hover:bg-surface-muted"
+                >
+                  Properties
+                </Link>
+                <Link
+                  href={`/rooms-beds`}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-surface px-3 text-xs font-medium text-foreground transition-colors hover:bg-surface-muted"
+                >
+                  Rooms &amp; Beds
+                </Link>
+                <Link
+                  href={`/tenants?customer=${customer.id}`}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-surface px-3 text-xs font-medium text-foreground transition-colors hover:bg-surface-muted"
+                >
+                  Tenants
+                </Link>
+                <Link
+                  href={`/tenants/import`}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-border bg-surface px-3 text-xs font-medium text-brand transition-colors hover:bg-brand-subtle"
+                >
+                  Import Tenants
+                </Link>
+              </div>
             </SurfaceCard>
           </div>
         ) : null}
@@ -501,7 +598,7 @@ export function CustomerDetailView() {
                   Associated Properties
                 </h2>
                 <p className="text-xs text-muted-foreground">
-                  One customer can own multiple PG properties (demo records).
+                  One customer can own multiple PG properties.
                 </p>
               </div>
               <Link
@@ -517,7 +614,7 @@ export function CustomerDetailView() {
               <EmptyState
                 icon={Home}
                 title="No properties linked yet"
-                description="This customer does not have any PG properties registered in the demo dataset yet. You can add a property from the Properties module."
+                description="This customer does not have any PG properties registered yet."
               />
             ) : (
               <div className="overflow-x-auto">
@@ -561,9 +658,19 @@ export function CustomerDetailView() {
                         </td>
                         <td className="px-5 py-3">
                           <StatusTag
-                            variant={prop.status === "active" ? "success" : "warning"}
+                            variant={
+                              prop.status === "active"
+                                ? "success"
+                                : prop.status === "setup_pending"
+                                  ? "warning"
+                                  : "neutral"
+                            }
                           >
-                            {prop.status === "active" ? "Active" : "Setup Pending"}
+                            {prop.status === "active"
+                              ? "Active"
+                              : prop.status === "setup_pending"
+                                ? "Setup Pending"
+                                : "Inactive"}
                           </StatusTag>
                         </td>
                       </tr>
@@ -652,7 +759,7 @@ export function CustomerDetailView() {
               <div className="flex items-center gap-2">
                 <CreditCard className="h-4 w-4 text-brand" aria-hidden="true" />
                 <h2 className="text-sm font-semibold text-foreground">
-                  BinRo Subscription Summary (Demo)
+                  Subscription Summary
                 </h2>
               </div>
               <StatusTag

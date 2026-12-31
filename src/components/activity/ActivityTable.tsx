@@ -162,17 +162,9 @@ export function ActivityTable({
                     <p className="line-clamp-2">{entry.description}</p>
                   </td>
                   <td className="whitespace-nowrap px-4 py-3.5">
-                    <Link
-                      href={`/admin-users/${entry.actorAdminId}`}
-                      className="font-medium text-foreground hover:text-brand hover:underline"
-                    >
+                    <span className="font-medium text-foreground">
                       {entry.actorName}
-                    </Link>
-                    {entry.actorRoleName ? (
-                      <p className="text-[11px] text-subtle-foreground">
-                        {entry.actorRoleName}
-                      </p>
-                    ) : null}
+                    </span>
                   </td>
                   <td className="whitespace-nowrap px-4 py-3.5 text-foreground">
                     {ACTIVITY_MODULE_LABELS[entry.module]}

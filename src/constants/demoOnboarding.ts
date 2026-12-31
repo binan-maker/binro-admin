@@ -70,14 +70,14 @@ export const INITIAL_DEMO_ONBOARDING_RECORDS: readonly OnboardingRecord[] = [
         onboardingId: "ONB-101",
         content:
           "Owner supplied verified floor plan and Excel roster. All room and bed labels reviewed before sign-off.",
-        author: "BinRo Operator",
+        author: "Owner",
         createdAt: "2026-02-15",
       },
     ],
     verification: {
       confirmed: true,
       confirmedAt: "2026-02-15",
-      confirmedBy: "BinRo Operator",
+      confirmedBy: "Owner",
       checks: {
         customerExists: true,
         propertyLinked: true,
@@ -126,7 +126,7 @@ export const INITIAL_DEMO_ONBOARDING_RECORDS: readonly OnboardingRecord[] = [
         onboardingId: "ONB-102",
         content:
           "All rooms and beds configured. Ready for final operator verification call before marking completed.",
-        author: "BinRo Operator",
+        author: "Owner",
         createdAt: "2026-03-08",
       },
     ],
@@ -171,7 +171,7 @@ export const INITIAL_DEMO_ONBOARDING_RECORDS: readonly OnboardingRecord[] = [
         onboardingId: "ONB-103",
         content:
           "Floors, rooms, and beds are ready. Pending bulk Excel import once owner confirms room 102 joining dates.",
-        author: "BinRo Operator",
+        author: "Owner",
         createdAt: "2026-03-11",
       },
     ],
@@ -226,7 +226,7 @@ export const INITIAL_DEMO_ONBOARDING_RECORDS: readonly OnboardingRecord[] = [
         onboardingId: "ONB-104",
         content:
           "Draft tenant sheet contained 3 invalid joining dates and 2 possible duplicate names. Awaiting corrected file from owner.",
-        author: "BinRo Operator",
+        author: "Owner",
         createdAt: "2026-03-09",
       },
     ],
@@ -266,7 +266,7 @@ export const INITIAL_DEMO_ONBOARDING_RECORDS: readonly OnboardingRecord[] = [
         onboardingId: "ONB-105",
         content:
           "Owner requested pause while renovation of the third floor finishes. Existing property record preserved.",
-        author: "BinRo Operator",
+        author: "Owner",
         createdAt: "2026-03-05",
       },
     ],
@@ -303,7 +303,7 @@ export const INITIAL_DEMO_ONBOARDING_RECORDS: readonly OnboardingRecord[] = [
         onboardingId: "ONB-106",
         content:
           "New customer account registered. Kickoff call scheduled to gather property address and floor layout.",
-        author: "BinRo Operator",
+        author: "Owner",
         createdAt: "2026-03-12",
       },
     ],

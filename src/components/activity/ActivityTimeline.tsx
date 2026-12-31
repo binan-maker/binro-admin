@@ -186,12 +186,9 @@ export function ActivityTimeline({
                       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                         <span>
                           By{" "}
-                          <Link
-                            href={`/admin-users/${entry.actorAdminId}`}
-                            className="font-medium text-foreground hover:text-brand hover:underline"
-                          >
+                          <span className="font-medium text-foreground">
                             {entry.actorName}
-                          </Link>
+                          </span>
                         </span>
                         <span>·</span>
                         <span>{ACTIVITY_MODULE_LABELS[entry.module]}</span>

@@ -37,8 +37,9 @@ import {
   cn,
   formatFullAddress,
   formatShortDate,
-  getAvailableBeds,
+  isOccupyingStatus,
 } from "@/lib";
+import { AccessDeniedView } from "@/components/shared";
 import { useCustomers } from "@/components/customers";
 import { EntityActivitySection } from "@/components/activity";
 import { PropertyFormModal } from "./PropertyFormModal";
@@ -62,17 +63,27 @@ export function PropertyDetailView() {
   const {
     customers,
     getPropertyById,
+    getPropertyRelationship,
     getCustomerById,
     getActivityLogsByPropertyId,
     getTenantsByPropertyId,
     updateProperty,
     changePropertyStatus,
+    canDo,
   } = useCustomers();
+
+  const canView = canDo("properties", "view");
+  const canEdit = canDo("properties", "edit");
+  const canChangeStatus = canDo("properties", "suspend_activate");
 
   const [activeTab, setActiveTab] = useState<PropertyTabId>("overview");
   const [editOpen, setEditOpen] = useState(false);
   const [pendingStatus, setPendingStatus] =
     useState<PendingPropertyStatusChange | null>(null);
+
+  if (!canView) {
+    return <AccessDeniedView moduleKey="properties" />;
+  }
 
   const propertyId = decodeURIComponent(params.id ?? "");
   const property = getPropertyById(propertyId);
@@ -91,7 +102,7 @@ export function PropertyDetailView() {
           <EmptyState
             icon={Home}
             title="Property record not found"
-            description={`No demo property matches ID "${propertyId}". Because Stage 5 uses temporary in-memory demo data, newly added properties reset on a full browser reload.`}
+            description={`No property matches ID "${propertyId}".`}
             action={
               <Link
                 href="/properties"
@@ -109,17 +120,33 @@ export function PropertyDetailView() {
 
   const owner = getCustomerById(property.customerId);
   const propertyTenants = getTenantsByPropertyId(property.id);
-  const availableBeds = getAvailableBeds(property);
+  const relationship = getPropertyRelationship(property.id) ?? {
+    propertyId: property.id,
+    customerId: property.customerId,
+    floorCount: property.floors,
+    roomCount: property.roomCount,
+    totalBeds: property.totalBeds,
+    occupiedBeds: property.occupiedBeds,
+    availableBeds: property.availableBeds ?? 0,
+    reservedBeds: 0,
+    maintenanceBeds: 0,
+    inactiveBeds: 0,
+  };
+  const activeTenantCount = new Set(
+    propertyTenants
+      .filter((t) => isOccupyingStatus(t.tenancy.status))
+      .map((t) => t.id),
+  ).size;
   const propertyAuditLogs = getActivityLogsByPropertyId(property.id);
   const fullAddress = formatFullAddress(property.address);
 
   const stats = [
-    { label: "Total Floors", value: property.floors, icon: Layers },
-    { label: "Total Rooms", value: property.roomCount, icon: DoorOpen },
-    { label: "Total Beds", value: property.totalBeds, icon: BedDouble },
-    { label: "Occupied Beds", value: property.occupiedBeds, icon: Users },
-    { label: "Available Beds", value: availableBeds, icon: Home },
-    { label: "Active Tenants", value: property.occupiedBeds, icon: Building2 },
+    { label: "Total Floors", value: relationship.floorCount, icon: Layers },
+    { label: "Total Rooms", value: relationship.roomCount, icon: DoorOpen },
+    { label: "Total Beds", value: relationship.totalBeds, icon: BedDouble },
+    { label: "Occupied Beds", value: relationship.occupiedBeds, icon: Users },
+    { label: "Available Beds", value: relationship.availableBeds, icon: Home },
+    { label: "Active Tenants", value: activeTenantCount, icon: Building2 },
   ];
 
   return (
@@ -197,36 +224,40 @@ export function PropertyDetailView() {
             </div>
 
             <div className="flex shrink-0 flex-wrap items-center gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setEditOpen(true)}
-              >
-                <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                Edit Property
-              </Button>
+              {canEdit ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setEditOpen(true)}
+                >
+                  <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                  Edit Property
+                </Button>
+              ) : null}
 
-              {property.status !== "active" ? (
-                <Button
-                  variant="primary"
-                  size="sm"
-                  onClick={() =>
-                    setPendingStatus({ property, nextStatus: "active" })
-                  }
-                >
-                  Activate
-                </Button>
-              ) : (
-                <Button
-                  variant="danger"
-                  size="sm"
-                  onClick={() =>
-                    setPendingStatus({ property, nextStatus: "inactive" })
-                  }
-                >
-                  Deactivate
-                </Button>
-              )}
+              {canChangeStatus ? (
+                property.status !== "active" ? (
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    onClick={() =>
+                      setPendingStatus({ property, nextStatus: "active" })
+                    }
+                  >
+                    Activate
+                  </Button>
+                ) : (
+                  <Button
+                    variant="danger"
+                    size="sm"
+                    onClick={() =>
+                      setPendingStatus({ property, nextStatus: "inactive" })
+                    }
+                  >
+                    Deactivate
+                  </Button>
+                )
+              ) : null}
             </div>
           </div>
         </SurfaceCard>
@@ -305,7 +336,7 @@ export function PropertyDetailView() {
                 <p className="mt-2 text-2xl font-semibold tracking-tight text-foreground tabular-nums">
                   {stat.value}
                 </p>
-                <p className="mt-1 text-[11px] text-subtle-foreground">Demo data</p>
+                <p className="mt-1 text-[11px] text-subtle-foreground">Current</p>
               </SurfaceCard>
             );
           })}
@@ -409,7 +440,7 @@ export function PropertyDetailView() {
                   View Tenants
                   <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                 </Link>
-                {property.status !== "under_setup" ? (
+                {canChangeStatus && property.status !== "under_setup" ? (
                   <button
                     type="button"
                     onClick={() =>
@@ -426,21 +457,86 @@ export function PropertyDetailView() {
         ) : null}
 
         {activeTab === "rooms" ? (
-          <SurfaceCard className="bg-surface p-0">
-            <EmptyState
-              icon={BedDouble}
-              title={`${property.roomCount} rooms · ${property.totalBeds} beds (${availableBeds} available)`}
-              description="Manage floors, room capacities, bed labels, and live bed occupancy inside the Rooms & Beds module."
-              action={
-                <Link
-                  href={`/rooms-beds?property=${property.id}`}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border bg-surface px-4 text-sm font-medium text-foreground transition-colors hover:bg-surface-muted"
+          <SurfaceCard className="space-y-5 bg-surface p-5 sm:p-6">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h2 className="text-sm font-semibold text-foreground">
+                  Rooms &amp; Beds Overview
+                </h2>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  Live structural and bed-status breakdown derived from the Rooms &amp; Beds module. Reserved beds are excluded from occupied counts.
+                </p>
+              </div>
+              <Link
+                href={`/rooms-beds?property=${encodeURIComponent(property.id)}`}
+                className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-brand px-4 text-xs font-medium text-white transition-colors hover:bg-brand-hover"
+              >
+                Open Rooms &amp; Beds
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </Link>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              {[
+                {
+                  label: "Total Floors",
+                  value: relationship.floorCount,
+                  tone: "text-foreground",
+                },
+                {
+                  label: "Total Rooms",
+                  value: relationship.roomCount,
+                  tone: "text-foreground",
+                },
+                {
+                  label: "Total Beds",
+                  value: relationship.totalBeds,
+                  tone: "text-foreground",
+                },
+                {
+                  label: "Occupied Beds",
+                  value: relationship.occupiedBeds,
+                  tone: "text-brand",
+                },
+                {
+                  label: "Available Beds",
+                  value: relationship.availableBeds,
+                  tone: "text-success",
+                },
+                {
+                  label: "Reserved Beds",
+                  value: relationship.reservedBeds,
+                  tone: "text-warning",
+                },
+                {
+                  label: "Maintenance Beds",
+                  value: relationship.maintenanceBeds,
+                  tone: "text-error",
+                },
+                {
+                  label: "Inactive Beds",
+                  value: relationship.inactiveBeds,
+                  tone: "text-muted-foreground",
+                },
+              ].map((item) => (
+                <div
+                  key={item.label}
+                  className="rounded-lg border border-border bg-surface p-4"
                 >
-                  Open Rooms &amp; Beds
-                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                </Link>
-              }
-            />
+                  <p className="text-xs font-medium text-muted-foreground">
+                    {item.label}
+                  </p>
+                  <p
+                    className={cn(
+                      "mt-2 text-2xl font-semibold leading-none tracking-tight tabular-nums",
+                      item.tone,
+                    )}
+                  >
+                    {item.value}
+                  </p>
+                </div>
+              ))}
+            </div>
           </SurfaceCard>
         ) : null}
 
@@ -541,27 +637,31 @@ export function PropertyDetailView() {
             logs={propertyAuditLogs}
             viewAllHref={`/activity-logs?property=${encodeURIComponent(property.id)}`}
             emptyTitle="No property activity logged yet"
-            emptyDescription="Property edits, room/bed changes, and status updates made during this demo session will appear here."
+            emptyDescription="Property edits, room/bed changes, and status updates will appear here."
           />
         ) : null}
       </div>
 
       {/* Edit Modal */}
-      <PropertyFormModal
-        open={editOpen}
-        mode="edit"
-        customers={customers}
-        initialProperty={property}
-        onClose={() => setEditOpen(false)}
-        onSubmit={(input) => updateProperty(property.id, input)}
-      />
+      {canEdit ? (
+        <PropertyFormModal
+          open={editOpen}
+          mode="edit"
+          customers={customers}
+          initialProperty={property}
+          onClose={() => setEditOpen(false)}
+          onSubmit={(input) => updateProperty(property.id, input)}
+        />
+      ) : null}
 
       {/* Status Confirmation */}
-      <PropertyStatusConfirm
-        pending={pendingStatus}
-        onConfirm={(id, nextStatus) => changePropertyStatus(id, nextStatus)}
-        onClose={() => setPendingStatus(null)}
-      />
+      {canChangeStatus ? (
+        <PropertyStatusConfirm
+          pending={pendingStatus}
+          onConfirm={(id, nextStatus) => changePropertyStatus(id, nextStatus)}
+          onClose={() => setPendingStatus(null)}
+        />
+      ) : null}
     </PageContainer>
   );
 }

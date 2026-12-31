@@ -3,12 +3,11 @@
 import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { Button, Input, Select } from "@/components/ui";
-import { BUSINESS_TYPE_OPTIONS, ONBOARDING_OPTIONS } from "@/lib";
+import { BUSINESS_TYPE_OPTIONS } from "@/lib";
 import type {
   Customer,
   CustomerBusinessType,
   CustomerFormInput,
-  CustomerOnboardingStatus,
 } from "@/types";
 
 interface CustomerFormModalProps {
@@ -34,7 +33,6 @@ function buildInitialValues(customer?: Customer): CustomerFormInput {
     state: customer?.state ?? "",
     pinCode: customer?.pinCode ?? "",
     adminNotes: customer?.adminNotes ?? "",
-    onboardingStatus: customer?.onboardingStatus ?? "pending",
   };
 }
 
@@ -147,7 +145,7 @@ function CustomerFormDialogBody({
             </h2>
             <p className="mt-0.5 text-xs text-muted-foreground">
               {mode === "create"
-                ? "Register a PG owner or business in the demo directory. Fields marked * are required."
+                ? "Add a PG owner profile. Fields marked * are required."
                 : `Update profile details for ${initialCustomer?.id}. Account status and subscriptions are managed separately.`}
             </p>
           </div>
@@ -280,34 +278,21 @@ function CustomerFormDialogBody({
           {/* Internal information */}
           <fieldset className="space-y-4 border-t border-border pt-5">
             <legend className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-              Internal Information
+              Internal Notes
             </legend>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <Select
-                label="Onboarding Status"
-                value={values.onboardingStatus}
-                options={ONBOARDING_OPTIONS}
-                onChange={(e) =>
-                  updateField(
-                    "onboardingStatus",
-                    e.target.value as CustomerOnboardingStatus,
-                  )
-                }
-              />
-            </div>
             <div className="space-y-1.5">
               <label
                 htmlFor="customer-admin-notes"
                 className="block text-sm font-medium text-foreground"
               >
-                Admin Notes (Optional)
+                Notes (Optional)
               </label>
               <textarea
                 id="customer-admin-notes"
                 rows={3}
                 value={values.adminNotes}
                 onChange={(e) => updateField("adminNotes", e.target.value)}
-                placeholder="Internal context for onboarding, billing, or follow-ups..."
+                placeholder="Internal context for property setup assistance, billing, or follow-ups..."
                 className="block w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground placeholder:text-subtle-foreground transition-colors focus-visible:border-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/20"
               />
             </div>

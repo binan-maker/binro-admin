@@ -25,18 +25,25 @@ export function ReportKpiCard({
   className,
 }: ReportKpiCardProps) {
   return (
-    <SurfaceCard className={cn("bg-surface p-4 print-break-inside-avoid", className)}>
-      <p className="text-xs font-medium text-muted-foreground">{label}</p>
+    <SurfaceCard
+      className={cn(
+        "border-border/80 bg-surface p-5 shadow-none print-break-inside-avoid",
+        className,
+      )}
+    >
+      <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+        {label}
+      </p>
       <p
         className={cn(
-          "mt-2 text-2xl font-semibold leading-none tracking-tight tabular-nums",
+          "mt-2.5 text-[28px] font-semibold leading-none tracking-tight tabular-nums",
           VALUE_TONE_CLASSES[tone],
         )}
       >
         {value}
       </p>
       {sublabel ? (
-        <p className="mt-1.5 text-xs text-subtle-foreground">{sublabel}</p>
+        <p className="mt-2 text-xs text-subtle-foreground">{sublabel}</p>
       ) : null}
     </SurfaceCard>
   );

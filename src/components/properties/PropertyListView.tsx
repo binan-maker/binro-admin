@@ -36,6 +36,7 @@ import {
   computePropertySummary,
   getAvailableBeds,
 } from "@/lib";
+import { AccessDeniedView } from "@/components/shared";
 import { useCustomers } from "@/components/customers";
 import type {
   Property,
@@ -86,10 +87,14 @@ function SortIcon({
 
 function PropertyRowActions({
   property,
+  canEdit,
+  canChangeStatus,
   onEdit,
   onStatusChange,
 }: {
   property: Property;
+  canEdit: boolean;
+  canChangeStatus: boolean;
   onEdit: (property: Property) => void;
   onStatusChange: (pending: PendingPropertyStatusChange) => void;
 }) {
@@ -123,19 +128,21 @@ function PropertyRowActions({
             role="menu"
             className="absolute right-0 z-30 mt-1.5 w-48 overflow-hidden rounded-xl border border-border bg-surface p-1 shadow-[var(--shadow-popover)]"
           >
-            <button
-              type="button"
-              role="menuitem"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => {
-                setOpen(false);
-                onEdit(property);
-              }}
-              className="flex h-8 w-full items-center gap-2 rounded-lg px-2.5 text-left text-xs font-medium text-foreground transition-colors hover:bg-surface-muted"
-            >
-              <Pencil className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
-              Edit property
-            </button>
+            {canEdit ? (
+              <button
+                type="button"
+                role="menuitem"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  setOpen(false);
+                  onEdit(property);
+                }}
+                className="flex h-8 w-full items-center gap-2 rounded-lg px-2.5 text-left text-xs font-medium text-foreground transition-colors hover:bg-surface-muted"
+              >
+                <Pencil className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+                Edit property
+              </button>
+            ) : null}
             <Link
               href={`/customers/${property.customerId}`}
               role="menuitem"
@@ -147,51 +154,55 @@ function PropertyRowActions({
               View customer
             </Link>
 
-            <div className="my-1 h-px bg-border" />
+            {canChangeStatus ? (
+              <>
+                <div className="my-1 h-px bg-border" />
 
-            {property.status !== "active" ? (
-              <button
-                type="button"
-                role="menuitem"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => {
-                  setOpen(false);
-                  onStatusChange({ property, nextStatus: "active" });
-                }}
-                className="flex h-8 w-full items-center rounded-lg px-2.5 text-left text-xs font-medium text-success transition-colors hover:bg-success-subtle"
-              >
-                Activate property
-              </button>
-            ) : null}
+                {property.status !== "active" ? (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      setOpen(false);
+                      onStatusChange({ property, nextStatus: "active" });
+                    }}
+                    className="flex h-8 w-full items-center rounded-lg px-2.5 text-left text-xs font-medium text-success transition-colors hover:bg-success-subtle"
+                  >
+                    Activate property
+                  </button>
+                ) : null}
 
-            {property.status !== "under_setup" ? (
-              <button
-                type="button"
-                role="menuitem"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => {
-                  setOpen(false);
-                  onStatusChange({ property, nextStatus: "under_setup" });
-                }}
-                className="flex h-8 w-full items-center rounded-lg px-2.5 text-left text-xs font-medium text-warning transition-colors hover:bg-warning-subtle"
-              >
-                Mark under setup
-              </button>
-            ) : null}
+                {property.status !== "under_setup" ? (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      setOpen(false);
+                      onStatusChange({ property, nextStatus: "under_setup" });
+                    }}
+                    className="flex h-8 w-full items-center rounded-lg px-2.5 text-left text-xs font-medium text-warning transition-colors hover:bg-warning-subtle"
+                  >
+                    Mark under setup
+                  </button>
+                ) : null}
 
-            {property.status !== "inactive" ? (
-              <button
-                type="button"
-                role="menuitem"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => {
-                  setOpen(false);
-                  onStatusChange({ property, nextStatus: "inactive" });
-                }}
-                className="flex h-8 w-full items-center rounded-lg px-2.5 text-left text-xs font-medium text-error transition-colors hover:bg-error-subtle"
-              >
-                Deactivate property
-              </button>
+                {property.status !== "inactive" ? (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      setOpen(false);
+                      onStatusChange({ property, nextStatus: "inactive" });
+                    }}
+                    className="flex h-8 w-full items-center rounded-lg px-2.5 text-left text-xs font-medium text-error transition-colors hover:bg-error-subtle"
+                  >
+                    Deactivate property
+                  </button>
+                ) : null}
+              </>
             ) : null}
           </div>
         ) : null}
@@ -207,11 +218,18 @@ export function PropertyListView() {
   const {
     customers,
     propertyRecords,
+    beds,
     getCustomerById,
     addProperty,
     updateProperty,
     changePropertyStatus,
+    canDo,
   } = useCustomers();
+
+  const canView = canDo("properties", "view");
+  const canCreate = canDo("properties", "create");
+  const canEdit = canDo("properties", "edit");
+  const canChangeStatus = canDo("properties", "suspend_activate");
 
   const [searchQuery, setSearchQuery] = useState("");
   const [customerFilter, setCustomerFilter] = useState<string>(initialCustomerParam);
@@ -227,8 +245,8 @@ export function PropertyListView() {
     useState<PendingPropertyStatusChange | null>(null);
 
   const summary = useMemo(
-    () => computePropertySummary(propertyRecords),
-    [propertyRecords],
+    () => computePropertySummary(propertyRecords, beds),
+    [propertyRecords, beds],
   );
 
   const customerFilterOptions = useMemo(
@@ -342,22 +360,27 @@ export function PropertyListView() {
     setCurrentPage(1);
   };
 
+  if (!canView) {
+    return <AccessDeniedView moduleKey="properties" />;
+  }
+
   return (
     <PageContainer className="space-y-6">
       {/* Header */}
       <SectionHeading
         as="h1"
         title="Properties"
-        description="Manage PG properties registered under BinRo customer accounts."
         action={
-          <Button
-            variant="primary"
-            size="md"
-            onClick={() => setCreateOpen(true)}
-          >
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            Add Property
-          </Button>
+          canCreate ? (
+            <Button
+              variant="primary"
+              size="md"
+              onClick={() => setCreateOpen(true)}
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              Add Property
+            </Button>
+          ) : undefined
         }
       />
 
@@ -579,7 +602,7 @@ export function PropertyListView() {
                 <tbody className="divide-y divide-border">
                   {paginated.map((property) => {
                     const owner = getCustomerById(property.customerId);
-                    const available = getAvailableBeds(property);
+                    const available = getAvailableBeds(property, beds);
 
                     return (
                       <tr
@@ -648,8 +671,14 @@ export function PropertyListView() {
                         <td className="whitespace-nowrap px-3.5 py-3 text-right">
                           <PropertyRowActions
                             property={property}
-                            onEdit={(p) => setEditingProperty(p)}
-                            onStatusChange={(pending) => setPendingStatus(pending)}
+                            canEdit={canEdit}
+                            canChangeStatus={canChangeStatus}
+                            onEdit={(p) => {
+                              if (canEdit) setEditingProperty(p);
+                            }}
+                            onStatusChange={(pending) => {
+                              if (canChangeStatus) setPendingStatus(pending);
+                            }}
                           />
                         </td>
                       </tr>
@@ -663,7 +692,7 @@ export function PropertyListView() {
             <ul className="divide-y divide-border md:hidden">
               {paginated.map((property) => {
                 const owner = getCustomerById(property.customerId);
-                const available = getAvailableBeds(property);
+                const available = getAvailableBeds(property, beds);
 
                 return (
                   <li key={property.id} className="space-y-3 bg-surface p-4">
@@ -727,8 +756,14 @@ export function PropertyListView() {
                       </span>
                       <PropertyRowActions
                         property={property}
-                        onEdit={(p) => setEditingProperty(p)}
-                        onStatusChange={(pending) => setPendingStatus(pending)}
+                        canEdit={canEdit}
+                        canChangeStatus={canChangeStatus}
+                        onEdit={(p) => {
+                          if (canEdit) setEditingProperty(p);
+                        }}
+                        onStatusChange={(pending) => {
+                          if (canChangeStatus) setPendingStatus(pending);
+                        }}
                       />
                     </div>
                   </li>
@@ -777,37 +812,43 @@ export function PropertyListView() {
       </SurfaceCard>
 
       {/* Add Property Modal */}
-      <PropertyFormModal
-        open={createOpen}
-        mode="create"
-        customers={customers}
-        initialCustomerId={
-          customerFilter !== "all" ? customerFilter : undefined
-        }
-        onClose={() => setCreateOpen(false)}
-        onSubmit={(input) => addProperty(input)}
-      />
+      {canCreate ? (
+        <PropertyFormModal
+          open={createOpen}
+          mode="create"
+          customers={customers}
+          initialCustomerId={
+            customerFilter !== "all" ? customerFilter : undefined
+          }
+          onClose={() => setCreateOpen(false)}
+          onSubmit={(input) => addProperty(input)}
+        />
+      ) : null}
 
       {/* Edit Property Modal */}
-      <PropertyFormModal
-        open={Boolean(editingProperty)}
-        mode="edit"
-        customers={customers}
-        initialProperty={editingProperty ?? undefined}
-        onClose={() => setEditingProperty(null)}
-        onSubmit={(input) =>
-          editingProperty
-            ? updateProperty(editingProperty.id, input)
-            : { ok: false, error: "Property not found." }
-        }
-      />
+      {canEdit ? (
+        <PropertyFormModal
+          open={Boolean(editingProperty)}
+          mode="edit"
+          customers={customers}
+          initialProperty={editingProperty ?? undefined}
+          onClose={() => setEditingProperty(null)}
+          onSubmit={(input) =>
+            editingProperty
+              ? updateProperty(editingProperty.id, input)
+              : { ok: false, error: "Property not found." }
+          }
+        />
+      ) : null}
 
       {/* Status Confirmation */}
-      <PropertyStatusConfirm
-        pending={pendingStatus}
-        onConfirm={(id, nextStatus) => changePropertyStatus(id, nextStatus)}
-        onClose={() => setPendingStatus(null)}
-      />
+      {canChangeStatus ? (
+        <PropertyStatusConfirm
+          pending={pendingStatus}
+          onConfirm={(id, nextStatus) => changePropertyStatus(id, nextStatus)}
+          onClose={() => setPendingStatus(null)}
+        />
+      ) : null}
     </PageContainer>
   );
 }

@@ -31,6 +31,7 @@ export interface Property {
   roomCount: number;
   totalBeds: number;
   occupiedBeds: number;
+  availableBeds?: number;
   createdAt: string; // ISO YYYY-MM-DD
   updatedAt: string; // ISO YYYY-MM-DD
 }

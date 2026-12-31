@@ -5,19 +5,46 @@ import { ChevronRight } from "lucide-react";
 import { DEMO_ATTENTION_ITEMS } from "@/constants/demoOverview";
 import { useCustomers } from "@/components/customers";
 import { StatusTag, SurfaceCard } from "@/components/ui";
-import { computeSupportTicketsSummary } from "@/lib";
+import {
+  computeAllCustomerSetupSummaries,
+  computeSupportTicketsSummary,
+} from "@/lib";
 
 export function AttentionRequiredCard() {
-  const { onboardingRecords, paymentRecords, supportTickets } = useCustomers();
-  const incompleteOnboardingCount = onboardingRecords.filter(
-    (record) => record.status !== "completed",
+  const {
+    customers,
+    propertyRecords,
+    floors,
+    rooms,
+    beds,
+    tenants,
+    paymentRecords,
+    subscriptions,
+    supportTickets,
+  } = useCustomers();
+
+  const setupSummaries = computeAllCustomerSetupSummaries(
+    customers,
+    propertyRecords,
+    floors,
+    rooms,
+    beds,
+    tenants,
+  );
+  const incompleteSetupCount = customers.filter((c) => {
+    const setup = setupSummaries.get(c.id);
+    return setup ? setup.status !== "setup_complete" : false;
+  }).length;
+  const noPropertyCount = customers.filter(
+    (c) => setupSummaries.get(c.id)?.status === "property_not_created",
   ).length;
-  const issueOnboardingCount = onboardingRecords.filter(
-    (record) => record.status === "requires_attention",
-  ).length;
+
   const pendingUpiCount = paymentRecords.filter(
     (payment) =>
       payment.status === "pending_verification" && payment.method === "upi",
+  ).length;
+  const expiredSubscriptionsCount = subscriptions.filter(
+    (sub) => sub.status === "expired",
   ).length;
   const supportSummary = computeSupportTicketsSummary(supportTickets);
 
@@ -26,9 +53,20 @@ export function AttentionRequiredCard() {
       return {
         ...item,
         countLabel: `${pendingUpiCount} ${pendingUpiCount === 1 ? "payment" : "payments"}`,
-        statusLabel: pendingUpiCount === 0 ? "All verified" : "Needs review",
+        statusLabel: pendingUpiCount === 0 ? "Clear" : "Needs review",
         variant:
           pendingUpiCount === 0 ? ("success" as const) : ("warning" as const),
+      };
+    }
+    if (item.id === "att-3") {
+      return {
+        ...item,
+        countLabel: `${expiredSubscriptionsCount} ${expiredSubscriptionsCount === 1 ? "plan" : "plans"}`,
+        statusLabel: expiredSubscriptionsCount === 0 ? "Clear" : "Expired",
+        variant:
+          expiredSubscriptionsCount === 0
+            ? ("success" as const)
+            : ("error" as const),
       };
     }
     if (item.id === "att-4") {
@@ -37,9 +75,9 @@ export function AttentionRequiredCard() {
         countLabel: `${supportSummary.activeOpen} ${supportSummary.activeOpen === 1 ? "ticket" : "tickets"}`,
         statusLabel:
           supportSummary.activeOpen === 0
-            ? "All resolved"
+            ? "Clear"
             : supportSummary.highPriorityActive > 0
-              ? `${supportSummary.highPriorityActive} high/urgent`
+              ? `${supportSummary.highPriorityActive} high priority`
               : "Open",
         variant:
           supportSummary.activeOpen === 0
@@ -52,19 +90,19 @@ export function AttentionRequiredCard() {
     if (item.id !== "att-2") return item;
     return {
       ...item,
-      countLabel: `${incompleteOnboardingCount} ${incompleteOnboardingCount === 1 ? "record" : "records"}`,
+      countLabel: `${incompleteSetupCount} ${incompleteSetupCount === 1 ? "customer" : "customers"}`,
       statusLabel:
-        incompleteOnboardingCount === 0
-          ? "All complete"
-          : issueOnboardingCount > 0
-            ? `${issueOnboardingCount} needs attention`
-            : "In progress",
+        incompleteSetupCount === 0
+          ? "Complete"
+          : noPropertyCount > 0
+            ? `${noPropertyCount} no property`
+            : "Needs setup",
       variant:
-        incompleteOnboardingCount === 0
+        incompleteSetupCount === 0
           ? ("success" as const)
-          : issueOnboardingCount > 0
+          : noPropertyCount > 0
             ? ("error" as const)
-            : ("brand" as const),
+            : ("warning" as const),
     };
   });
 
@@ -73,16 +111,10 @@ export function AttentionRequiredCard() {
       padded={false}
       className="flex flex-col overflow-hidden bg-surface"
     >
-      <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-4">
-        <div>
-          <h2 className="text-sm font-semibold text-foreground">
-            Attention Required
-          </h2>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            Follow-up items linked to live onboarding and sample modules
-          </p>
-        </div>
-        <StatusTag>Demo</StatusTag>
+      <div className="border-b border-border px-5 py-3.5">
+        <h2 className="text-sm font-semibold text-foreground">
+          Attention Required
+        </h2>
       </div>
 
       <ul className="divide-y divide-border">
@@ -90,24 +122,19 @@ export function AttentionRequiredCard() {
           <li key={item.id}>
             <Link
               href={item.href}
-              className="group flex items-center justify-between gap-4 px-5 py-4 transition-colors hover:bg-surface-muted/60 focus-visible:bg-surface-muted/60 focus-visible:outline-none"
+              className="group flex items-center justify-between gap-4 px-5 py-3.5 transition-colors hover:bg-surface-muted/60 focus-visible:bg-surface-muted/60 focus-visible:outline-none"
             >
-              <div className="min-w-0 space-y-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <p className="text-sm font-medium text-foreground">
-                    {item.title}
-                  </p>
-                  <StatusTag variant={item.variant}>
-                    {item.statusLabel}
-                  </StatusTag>
-                </div>
-                <p className="text-xs leading-relaxed text-muted-foreground">
-                  {item.description}
+              <div className="min-w-0 flex items-center gap-2.5">
+                <p className="truncate text-sm font-medium text-foreground">
+                  {item.title}
                 </p>
+                <StatusTag variant={item.variant}>
+                  {item.statusLabel}
+                </StatusTag>
               </div>
 
               <div className="flex shrink-0 items-center gap-2">
-                <span className="font-mono text-xs font-medium text-foreground tabular-nums">
+                <span className="font-mono text-xs font-medium text-muted-foreground tabular-nums">
                   {item.countLabel}
                 </span>
                 <ChevronRight
@@ -119,10 +146,6 @@ export function AttentionRequiredCard() {
           </li>
         ))}
       </ul>
-
-      <div className="mt-auto border-t border-border bg-surface px-5 py-3 text-xs text-muted-foreground">
-        Pending UPI, onboarding, and support ticket counts are live from shared demo state.
-      </div>
     </SurfaceCard>
   );
 }

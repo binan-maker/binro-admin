@@ -54,12 +54,12 @@ export function PropertyReportView({ report }: PropertyReportViewProps) {
 
   const renderSortIcon = (field: PropertyReportSortField) => {
     if (sortField !== field) {
-      return <ArrowUpDown className="h-3.5 w-3.5 text-subtle-foreground" aria-hidden="true" />;
+      return <ArrowUpDown className="h-3 w-3 text-subtle-foreground" aria-hidden="true" />;
     }
     return sortDir === "asc" ? (
-      <ArrowUp className="h-3.5 w-3.5 text-brand" aria-hidden="true" />
+      <ArrowUp className="h-3 w-3 text-brand" aria-hidden="true" />
     ) : (
-      <ArrowDown className="h-3.5 w-3.5 text-brand" aria-hidden="true" />
+      <ArrowDown className="h-3 w-3 text-brand" aria-hidden="true" />
     );
   };
 
@@ -80,45 +80,54 @@ export function PropertyReportView({ report }: PropertyReportViewProps) {
 
   return (
     <div className="space-y-6">
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-        <ReportKpiCard label="Total Properties" value={formatCount(report.totalProperties)} />
-        <ReportKpiCard label="Active Properties" value={formatCount(report.activeProperties)} tone="success" />
-        <ReportKpiCard label="Inactive Properties" value={formatCount(report.inactiveProperties)} />
-        <ReportKpiCard label="Total Floors" value={formatCount(report.totalFloors)} />
-        <ReportKpiCard label="Total Rooms" value={formatCount(report.totalRooms)} />
-        <ReportKpiCard label="Total Beds" value={formatCount(report.totalBeds)} />
-        <ReportKpiCard label="Occupied Beds" value={formatCount(report.occupiedBeds)} tone="brand" />
-        <ReportKpiCard
-          label="Available Beds"
-          value={formatCount(report.availableBeds)}
-          tone="success"
-          sublabel="Strictly status: available"
-        />
-        <ReportKpiCard label="Reserved Beds" value={formatCount(report.reservedBeds)} tone="warning" />
-        <ReportKpiCard
-          label="Maintenance Beds"
-          value={formatCount(report.maintenanceBeds)}
-          tone={report.maintenanceBeds > 0 ? "error" : "default"}
-          sublabel={`${report.inactiveBeds} inactive (not counted as available)`}
-        />
+      <div className="space-y-3">
+        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+          <ReportKpiCard label="Total Properties" value={formatCount(report.totalProperties)} />
+          <ReportKpiCard label="Total Rooms" value={formatCount(report.totalRooms)} />
+          <ReportKpiCard label="Total Beds" value={formatCount(report.totalBeds)} />
+          <ReportKpiCard label="Available Beds" value={formatCount(report.availableBeds)} tone="success" />
+        </div>
+
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 px-1 text-xs text-muted-foreground">
+          <span>
+            Active: <strong className="font-medium text-foreground tabular-nums">{formatCount(report.activeProperties)}</strong>
+          </span>
+          <span>
+            Inactive: <strong className="font-medium text-foreground tabular-nums">{formatCount(report.inactiveProperties)}</strong>
+          </span>
+          <span>
+            Floors: <strong className="font-medium text-foreground tabular-nums">{formatCount(report.totalFloors)}</strong>
+          </span>
+          <span>
+            Occupied Beds: <strong className="font-medium text-foreground tabular-nums">{formatCount(report.occupiedBeds)}</strong>
+          </span>
+          <span>
+            Reserved: <strong className="font-medium text-foreground tabular-nums">{formatCount(report.reservedBeds)}</strong>
+          </span>
+          <span>
+            Maintenance: <strong className="font-medium text-foreground tabular-nums">{formatCount(report.maintenanceBeds)}</strong>
+          </span>
+          <span>
+            Inactive Beds: <strong className="font-medium text-foreground tabular-nums">{formatCount(report.inactiveBeds)}</strong>
+          </span>
+        </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <ReportChartCard
-          title="Bed Occupancy Distribution"
-          subtitle="Live bed statuses across filtered properties"
+          title="Bed Distribution"
           isEmpty={report.bedDistribution.length === 0}
         >
           <div className="flex h-full flex-col items-center justify-center gap-5 sm:flex-row">
-            <div className="relative h-[185px] w-[185px] shrink-0">
+            <div className="relative h-[168px] w-[168px] shrink-0">
               <ResponsiveContainer width="100%" height="100%">
                 <PieChart>
                   <Pie
                     data={[...report.bedDistribution]}
                     dataKey="value"
                     nameKey="name"
-                    innerRadius={55}
-                    outerRadius={80}
+                    innerRadius={50}
+                    outerRadius={74}
                     paddingAngle={2}
                     stroke="#ffffff"
                     strokeWidth={2}
@@ -133,25 +142,24 @@ export function PropertyReportView({ report }: PropertyReportViewProps) {
                   />
                 </PieChart>
               </ResponsiveContainer>
-              <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
-                <span className="text-xl font-semibold text-foreground tabular-nums">
+              <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+                <span className="text-lg font-semibold text-foreground tabular-nums">
                   {report.totalBeds}
                 </span>
-                <span className="text-[11px] text-muted-foreground">Total beds</span>
               </div>
             </div>
-            <ul className="w-full max-w-[200px] space-y-2 text-xs">
+            <ul className="w-full max-w-[180px] space-y-2 text-xs">
               {report.bedDistribution.map((entry) => (
                 <li key={entry.name} className="flex items-center justify-between gap-2">
                   <span className="flex items-center gap-2 text-foreground">
                     <span
-                      className="h-2.5 w-2.5 rounded-[3px]"
+                      className="h-2 w-2 rounded-full"
                       style={{ backgroundColor: entry.color }}
                       aria-hidden="true"
                     />
                     {entry.name}
                   </span>
-                  <span className="font-mono text-muted-foreground tabular-nums">
+                  <span className="text-muted-foreground tabular-nums">
                     {entry.value}
                   </span>
                 </li>
@@ -161,17 +169,16 @@ export function PropertyReportView({ report }: PropertyReportViewProps) {
         </ReportChartCard>
 
         <ReportChartCard
-          title="Properties by Location"
-          subtitle="Distribution across registered cities"
+          title="Properties by City"
           isEmpty={report.byLocation.length === 0}
         >
           <ResponsiveContainer width="100%" height="100%">
             <BarChart
               data={[...report.byLocation]}
               layout="vertical"
-              margin={{ top: 4, right: 18, left: 20, bottom: 0 }}
+              margin={{ top: 4, right: 18, left: 16, bottom: 0 }}
             >
-              <CartesianGrid horizontal={false} stroke="#eef0f3" strokeDasharray="3 3" />
+              <CartesianGrid horizontal={false} stroke="#f1f5f9" strokeDasharray="3 3" />
               <XAxis type="number" allowDecimals={false} tick={REPORT_AXIS_TICK_STYLE} axisLine={false} tickLine={false} />
               <YAxis
                 type="category"
@@ -183,10 +190,10 @@ export function PropertyReportView({ report }: PropertyReportViewProps) {
               />
               <Tooltip
                 contentStyle={REPORT_TOOLTIP_STYLE}
-                cursor={{ fill: "#f7f8fa" }}
-                formatter={(value) => [`${Number(value)} properties`, "Count"]}
+                cursor={{ fill: "#f8fafc" }}
+                formatter={(value) => [`${Number(value)}`, "Properties"]}
               />
-              <Bar dataKey="value" radius={[0, 4, 4, 0]} maxBarSize={24}>
+              <Bar dataKey="value" radius={[0, 4, 4, 0]} maxBarSize={22}>
                 {report.byLocation.map((entry) => (
                   <Cell key={entry.name} fill={entry.color} />
                 ))}
@@ -197,21 +204,20 @@ export function PropertyReportView({ report }: PropertyReportViewProps) {
 
         <ReportChartCard
           title="Properties by Status"
-          subtitle="Active, under setup, and inactive buildings"
           isEmpty={report.byStatus.length === 0}
-          heightClass="h-[220px]"
+          heightClass="h-[210px]"
         >
           <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={[...report.byStatus]} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
-              <CartesianGrid vertical={false} stroke="#eef0f3" strokeDasharray="3 3" />
+            <BarChart data={[...report.byStatus]} margin={{ top: 8, right: 12, left: -16, bottom: 0 }}>
+              <CartesianGrid vertical={false} stroke="#f1f5f9" strokeDasharray="3 3" />
               <XAxis dataKey="name" tick={REPORT_AXIS_TICK_STYLE} axisLine={{ stroke: "#e5e7eb" }} tickLine={false} />
               <YAxis allowDecimals={false} tick={REPORT_AXIS_TICK_STYLE} axisLine={false} tickLine={false} />
               <Tooltip
                 contentStyle={REPORT_TOOLTIP_STYLE}
-                cursor={{ fill: "#f7f8fa" }}
-                formatter={(value) => [`${Number(value)} properties`, "Count"]}
+                cursor={{ fill: "#f8fafc" }}
+                formatter={(value) => [`${Number(value)}`, "Properties"]}
               />
-              <Bar dataKey="value" radius={[4, 4, 0, 0]} maxBarSize={48}>
+              <Bar dataKey="value" radius={[4, 4, 0, 0]} maxBarSize={44}>
                 {report.byStatus.map((entry) => (
                   <Cell key={entry.name} fill={entry.color} />
                 ))}
@@ -221,25 +227,24 @@ export function PropertyReportView({ report }: PropertyReportViewProps) {
         </ReportChartCard>
 
         <ReportChartCard
-          title="Property Growth Over Time"
-          subtitle="Cumulative registered PG properties"
+          title="Property Growth"
           isEmpty={report.growthSeries.length === 0}
-          heightClass="h-[220px]"
+          heightClass="h-[210px]"
         >
           <ResponsiveContainer width="100%" height="100%">
-            <AreaChart data={[...report.growthSeries]} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
+            <AreaChart data={[...report.growthSeries]} margin={{ top: 8, right: 12, left: -16, bottom: 0 }}>
               <defs>
                 <linearGradient id="propCumGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="#1d4ed8" stopOpacity={0.14} />
+                  <stop offset="5%" stopColor="#1d4ed8" stopOpacity={0.12} />
                   <stop offset="95%" stopColor="#1d4ed8" stopOpacity={0.01} />
                 </linearGradient>
               </defs>
-              <CartesianGrid vertical={false} stroke="#eef0f3" strokeDasharray="3 3" />
+              <CartesianGrid vertical={false} stroke="#f1f5f9" strokeDasharray="3 3" />
               <XAxis dataKey="label" tick={REPORT_AXIS_TICK_STYLE} axisLine={{ stroke: "#e5e7eb" }} tickLine={false} />
               <YAxis allowDecimals={false} tick={REPORT_AXIS_TICK_STYLE} axisLine={false} tickLine={false} />
               <Tooltip
                 contentStyle={REPORT_TOOLTIP_STYLE}
-                formatter={(value) => [`${Number(value)} properties`, "Cumulative total"]}
+                formatter={(value) => [`${Number(value)}`, "Properties"]}
               />
               <Area type="monotone" dataKey="cumulative" stroke="#1d4ed8" strokeWidth={2} fill="url(#propCumGrad)" />
             </AreaChart>
@@ -247,18 +252,12 @@ export function PropertyReportView({ report }: PropertyReportViewProps) {
         </ReportChartCard>
       </div>
 
-      {/* Property-Level Report Table */}
-      <SurfaceCard className="overflow-hidden bg-surface p-0 print-break-inside-avoid">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-5 py-4">
-          <div>
-            <h3 className="text-sm font-semibold text-foreground">
-              Property Performance Table
-            </h3>
-            <p className="text-xs text-muted-foreground">
-              Occupancy % excludes inactive beds. Available beds include strictly{" "}
-              <span className="font-medium text-foreground">available</span> status.
-            </p>
-          </div>
+      <SurfaceCard className="overflow-hidden border-border/80 bg-surface p-0 shadow-none print-break-inside-avoid">
+        <div className="flex items-center justify-between border-b border-border/80 px-5 py-3.5">
+          <h3 className="text-sm font-medium text-foreground">Properties</h3>
+          <span className="text-xs text-muted-foreground tabular-nums">
+            {sortedRows.length}
+          </span>
         </div>
 
         {sortedRows.length === 0 ? (
@@ -266,14 +265,14 @@ export function PropertyReportView({ report }: PropertyReportViewProps) {
             <EmptyState
               icon={Building2}
               title="No matching properties"
-              description="Try adjusting or resetting your customer or property filters."
+              description="Try adjusting or resetting filters."
             />
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[960px] border-collapse text-left text-sm">
+            <table className="w-full min-w-[920px] border-collapse text-left text-sm">
               <thead>
-                <tr className="border-b border-border bg-surface-muted/60 text-xs font-medium text-muted-foreground">
+                <tr className="border-b border-border/80 bg-surface-muted/40 text-xs font-medium text-muted-foreground">
                   <th className="px-5 py-3">
                     <button type="button" className="inline-flex items-center gap-1 hover:text-foreground" onClick={() => handleSort("name")}>
                       Property {renderSortIcon("name")}
@@ -326,9 +325,9 @@ export function PropertyReportView({ report }: PropertyReportViewProps) {
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-border">
+              <tbody className="divide-y divide-border/70">
                 {sortedRows.map((row) => (
-                  <tr key={row.property.id} className="transition-colors hover:bg-surface-muted/40">
+                  <tr key={row.property.id} className="transition-colors hover:bg-surface-muted/35">
                     <td className="px-5 py-3">
                       <Link
                         href={`/properties/${row.property.id}`}
@@ -347,15 +346,14 @@ export function PropertyReportView({ report }: PropertyReportViewProps) {
                       >
                         {row.customerName}
                       </Link>
-                      <p className="text-xs text-muted-foreground">{row.customerBusiness}</p>
                     </td>
                     <td className="px-3 py-3 text-muted-foreground">{row.property.address.city}</td>
-                    <td className="px-3 py-3 text-right font-mono tabular-nums">{row.floorCount}</td>
-                    <td className="px-3 py-3 text-right font-mono tabular-nums">{row.roomCount}</td>
-                    <td className="px-3 py-3 text-right font-mono tabular-nums">{row.totalBeds}</td>
-                    <td className="px-3 py-3 text-right font-mono text-brand tabular-nums">{row.occupiedBeds}</td>
-                    <td className="px-3 py-3 text-right font-mono text-success tabular-nums">{row.availableBeds}</td>
-                    <td className="px-3 py-3 text-right font-mono tabular-nums">{row.occupancyRate}%</td>
+                    <td className="px-3 py-3 text-right tabular-nums">{row.floorCount}</td>
+                    <td className="px-3 py-3 text-right tabular-nums">{row.roomCount}</td>
+                    <td className="px-3 py-3 text-right tabular-nums">{row.totalBeds}</td>
+                    <td className="px-3 py-3 text-right text-brand tabular-nums">{row.occupiedBeds}</td>
+                    <td className="px-3 py-3 text-right text-success tabular-nums">{row.availableBeds}</td>
+                    <td className="px-3 py-3 text-right tabular-nums">{row.occupancyRate}%</td>
                     <td className="px-5 py-3">
                       <StatusTag variant={PROPERTY_STATUS_VARIANTS[row.property.status]}>
                         {PROPERTY_STATUS_LABELS[row.property.status]}

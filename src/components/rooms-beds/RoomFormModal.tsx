@@ -186,7 +186,6 @@ function RoomFormBody({
         <Select
           label="Floor"
           value={floorId}
-          disabled={mode === "edit"}
           onChange={(e) => {
             setFloorId(e.target.value);
             setError(null);
@@ -198,6 +197,11 @@ function RoomFormBody({
                   label: f.name,
                 }))
               : [{ value: "", label: "Add a floor first" }]
+          }
+          helperText={
+            mode === "edit"
+              ? "Reassigning moves this room's beds within the same property while preserving tenants."
+              : undefined
           }
         />
       </div>

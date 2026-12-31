@@ -6,6 +6,8 @@ import { useSearchParams } from "next/navigation";
 import {
   ArrowRight,
   BedDouble,
+  ChevronLeft,
+  ChevronRight,
   DoorOpen,
   Layers,
   Pencil,
@@ -19,6 +21,7 @@ import {
   ConfirmDialog,
   EmptyState,
   PageContainer,
+  SearchInput,
   SectionHeading,
   Select,
   StatusTag,
@@ -33,14 +36,16 @@ import {
   ROOM_STATUS_VARIANTS,
   ROOM_TYPE_LABELS,
   cn,
-  computeRoomsBedsSummary,
 } from "@/lib";
+import { AccessDeniedView } from "@/components/shared";
 import { useCustomers } from "@/components/customers";
-import type { BedStatus, Floor, RoomStatus } from "@/types";
+import type { BedStatus, Floor, RoomStatus, RoomsBedsSummary } from "@/types";
 import { BedDetailsDrawer } from "./BedDetailsDrawer";
 import { FloorFormModal } from "./FloorFormModal";
 import { RoomFormModal } from "./RoomFormModal";
 import { RoomsBedsSummaryCards } from "./RoomsBedsSummaryCards";
+
+const PAGE_SIZE = 4;
 
 export function RoomsBedsListView() {
   const searchParams = useSearchParams();
@@ -57,7 +62,12 @@ export function RoomsBedsListView() {
     updateFloor,
     deleteEmptyFloor,
     addRoom,
+    canDo,
   } = useCustomers();
+
+  const canView = canDo("rooms-beds", "view");
+  const canCreate = canDo("rooms-beds", "create");
+  const canEdit = canDo("rooms-beds", "edit");
 
   const resolvedInitialCustomer = useMemo(() => {
     if (initialPropertyParam !== "all") {
@@ -67,6 +77,7 @@ export function RoomsBedsListView() {
     return initialCustomerParam;
   }, [initialCustomerParam, initialPropertyParam, propertyRecords]);
 
+  const [searchQuery, setSearchQuery] = useState("");
   const [customerFilter, setCustomerFilter] = useState(resolvedInitialCustomer);
   const [propertyFilter, setPropertyFilter] = useState(initialPropertyParam);
   const [floorFilter, setFloorFilter] = useState("all");
@@ -76,6 +87,7 @@ export function RoomsBedsListView() {
   const [bedStatusFilter, setBedStatusFilter] = useState<BedStatus | "all">(
     "all",
   );
+  const [currentPage, setCurrentPage] = useState(1);
 
   // Modals & Drawers
   const [floorModal, setFloorModal] = useState<{
@@ -112,18 +124,171 @@ export function RoomsBedsListView() {
       .sort((a, b) => a.floorNumber - b.floorNumber);
   }, [scopedProperties, floors]);
 
-  const summary = useMemo(
-    () =>
-      computeRoomsBedsSummary(
-        scopedProperties.map((p) => p.id),
-        floors,
-        rooms,
-        beds,
-      ),
-    [scopedProperties, floors, rooms, beds],
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+
+  // Fully filtered hierarchy (properties -> floors -> rooms -> beds) driven by all 5 filters + search
+  const filteredStructure = useMemo(() => {
+    const hasRoomOrBedConstraint =
+      roomStatusFilter !== "all" || bedStatusFilter !== "all";
+
+    return scopedProperties
+      .map((property) => {
+        const propertyNameMatches =
+          !normalizedQuery ||
+          property.name.toLowerCase().includes(normalizedQuery) ||
+          property.id.toLowerCase().includes(normalizedQuery);
+
+        const matchingFloors = floors
+          .filter(
+            (f) =>
+              f.propertyId === property.id &&
+              (floorFilter === "all" || f.id === floorFilter),
+          )
+          .sort((a, b) => a.floorNumber - b.floorNumber)
+          .map((floor) => {
+            const floorNameMatches =
+              !normalizedQuery ||
+              floor.name.toLowerCase().includes(normalizedQuery);
+
+            const allFloorRooms = rooms.filter((r) => r.floorId === floor.id);
+            const matchingRooms = allFloorRooms
+              .filter(
+                (r) =>
+                  roomStatusFilter === "all" || r.status === roomStatusFilter,
+              )
+              .map((room) => {
+                const roomBeds = beds
+                  .filter((b) => b.roomId === room.id)
+                  .sort((a, b) =>
+                    a.label.localeCompare(b.label, undefined, {
+                      numeric: true,
+                      sensitivity: "base",
+                    }),
+                  );
+
+                const roomMatchesQuery =
+                  !normalizedQuery ||
+                  propertyNameMatches ||
+                  floorNameMatches ||
+                  room.roomNumber.toLowerCase().includes(normalizedQuery) ||
+                  room.id.toLowerCase().includes(normalizedQuery) ||
+                  roomBeds.some((b) =>
+                    b.label.toLowerCase().includes(normalizedQuery),
+                  );
+
+                if (!roomMatchesQuery) return null;
+
+                const statusFilteredBeds =
+                  bedStatusFilter === "all"
+                    ? roomBeds
+                    : roomBeds.filter((b) => b.status === bedStatusFilter);
+
+                if (bedStatusFilter !== "all" && statusFilteredBeds.length === 0) {
+                  return null;
+                }
+
+                return {
+                  room,
+                  allRoomBeds: roomBeds,
+                  matchedBeds: statusFilteredBeds,
+                };
+              })
+              .filter((entry): entry is NonNullable<typeof entry> => entry !== null)
+              .sort((a, b) =>
+                a.room.roomNumber.localeCompare(b.room.roomNumber, undefined, {
+                  numeric: true,
+                  sensitivity: "base",
+                }),
+              );
+
+            const keepFloor =
+              matchingRooms.length > 0 ||
+              (!hasRoomOrBedConstraint &&
+                allFloorRooms.length === 0 &&
+                (propertyNameMatches || floorNameMatches));
+
+            if (!keepFloor) return null;
+
+            return {
+              floor,
+              totalRoomsOnFloor: allFloorRooms.length,
+              rooms: matchingRooms,
+            };
+          })
+          .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
+
+        const keepProperty =
+          matchingFloors.length > 0 ||
+          (!hasRoomOrBedConstraint &&
+            floorFilter === "all" &&
+            propertyNameMatches);
+
+        if (!keepProperty) return null;
+
+        return {
+          property,
+          floors: matchingFloors,
+        };
+      })
+      .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
+  }, [
+    scopedProperties,
+    floors,
+    rooms,
+    beds,
+    floorFilter,
+    roomStatusFilter,
+    bedStatusFilter,
+    normalizedQuery,
+  ]);
+
+  // Summary cards respond dynamically to ALL filters and search
+  const summary = useMemo<RoomsBedsSummary>(() => {
+    let totalFloors = 0;
+    let totalRooms = 0;
+    let totalBeds = 0;
+    let occupiedBeds = 0;
+    let availableBeds = 0;
+    let maintenanceBeds = 0;
+
+    for (const propEntry of filteredStructure) {
+      totalFloors += propEntry.floors.length;
+      for (const floorEntry of propEntry.floors) {
+        totalRooms += floorEntry.rooms.length;
+        for (const roomEntry of floorEntry.rooms) {
+          for (const bed of roomEntry.matchedBeds) {
+            totalBeds += 1;
+            if (bed.status === "occupied") occupiedBeds += 1;
+            else if (bed.status === "available") availableBeds += 1;
+            else if (bed.status === "maintenance") maintenanceBeds += 1;
+          }
+        }
+      }
+    }
+
+    return {
+      totalProperties: filteredStructure.length,
+      totalFloors,
+      totalRooms,
+      totalBeds,
+      occupiedBeds,
+      availableBeds,
+      maintenanceBeds,
+    };
+  }, [filteredStructure]);
+
+  const totalPages = Math.max(
+    1,
+    Math.ceil(filteredStructure.length / PAGE_SIZE),
+  );
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedProperties = filteredStructure.slice(
+    (safePage - 1) * PAGE_SIZE,
+    safePage * PAGE_SIZE,
   );
 
   const hasFilters =
+    normalizedQuery.length > 0 ||
     customerFilter !== "all" ||
     propertyFilter !== "all" ||
     floorFilter !== "all" ||
@@ -131,23 +296,31 @@ export function RoomsBedsListView() {
     bedStatusFilter !== "all";
 
   const clearFilters = () => {
+    setSearchQuery("");
     setCustomerFilter("all");
     setPropertyFilter("all");
     setFloorFilter("all");
     setRoomStatusFilter("all");
     setBedStatusFilter("all");
+    setCurrentPage(1);
   };
 
   const handleCustomerChange = (nextCustomerId: string) => {
     setCustomerFilter(nextCustomerId);
     setPropertyFilter("all");
     setFloorFilter("all");
+    setCurrentPage(1);
   };
 
   const handlePropertyChange = (nextPropertyId: string) => {
     setPropertyFilter(nextPropertyId);
     setFloorFilter("all");
+    setCurrentPage(1);
   };
+
+  if (!canView) {
+    return <AccessDeniedView moduleKey="rooms-beds" />;
+  }
 
   return (
     <PageContainer className="space-y-6">
@@ -158,46 +331,47 @@ export function RoomsBedsListView() {
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <SectionHeading
             title="Rooms & Beds"
-            description="Manage floors, rooms, capacities, and bed availability across Customer → Property → Floor → Room → Bed."
           />
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() =>
-                setFloorModal({
-                  open: true,
-                  mode: "create",
-                  floor: null,
-                  defaultPropertyId:
-                    propertyFilter !== "all"
-                      ? propertyFilter
-                      : scopedProperties[0]?.id,
-                })
-              }
-            >
-              <Layers className="h-3.5 w-3.5" aria-hidden="true" />
-              Add Floor
-            </Button>
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={() =>
-                setRoomModal({
-                  open: true,
-                  defaultPropertyId:
-                    propertyFilter !== "all"
-                      ? propertyFilter
-                      : scopedProperties[0]?.id,
-                  defaultFloorId:
-                    floorFilter !== "all" ? floorFilter : undefined,
-                })
-              }
-            >
-              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-              Add Room
-            </Button>
-          </div>
+          {canCreate ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() =>
+                  setFloorModal({
+                    open: true,
+                    mode: "create",
+                    floor: null,
+                    defaultPropertyId:
+                      propertyFilter !== "all"
+                        ? propertyFilter
+                        : scopedProperties[0]?.id,
+                  })
+                }
+              >
+                <Layers className="h-3.5 w-3.5" aria-hidden="true" />
+                Add Floor
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() =>
+                  setRoomModal({
+                    open: true,
+                    defaultPropertyId:
+                      propertyFilter !== "all"
+                        ? propertyFilter
+                        : scopedProperties[0]?.id,
+                    defaultFloorId:
+                      floorFilter !== "all" ? floorFilter : undefined,
+                  })
+                }
+              >
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                Add Room
+              </Button>
+            </div>
+          ) : null}
         </div>
       </div>
 
@@ -206,68 +380,90 @@ export function RoomsBedsListView() {
 
       {/* Filters & Bed Status Legend */}
       <SurfaceCard className="space-y-4 bg-surface p-4">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
-          <Select
-            label="Customer"
-            value={customerFilter}
-            onChange={(e) => handleCustomerChange(e.target.value)}
-            options={[
-              { value: "all", label: "All Customers" },
-              ...customers.map((c) => ({
-                value: c.id,
-                label: c.businessName,
-              })),
-            ]}
-          />
-          <Select
-            label="Property"
-            value={propertyFilter}
-            onChange={(e) => handlePropertyChange(e.target.value)}
-            options={[
-              { value: "all", label: "All Properties" },
-              ...customerFilteredProperties.map((p) => ({
-                value: p.id,
-                label: p.name,
-              })),
-            ]}
-          />
-          <Select
-            label="Floor"
-            value={floorFilter}
-            onChange={(e) => setFloorFilter(e.target.value)}
-            options={[
-              { value: "all", label: "All Floors" },
-              ...scopedFloorOptions.map((f) => ({
-                value: f.id,
-                label:
-                  propertyFilter === "all"
-                    ? `${f.name} (${propertyRecords.find((p) => p.id === f.propertyId)?.name ?? f.propertyId})`
-                    : f.name,
-              })),
-            ]}
-          />
-          <Select
-            label="Room Status"
-            value={roomStatusFilter}
-            onChange={(e) =>
-              setRoomStatusFilter(e.target.value as RoomStatus | "all")
-            }
-            options={[
-              { value: "all", label: "All Room Statuses" },
-              ...ROOM_STATUS_OPTIONS,
-            ]}
-          />
-          <Select
-            label="Bed Occupancy"
-            value={bedStatusFilter}
-            onChange={(e) =>
-              setBedStatusFilter(e.target.value as BedStatus | "all")
-            }
-            options={[
-              { value: "all", label: "All Bed Statuses" },
-              ...BED_STATUS_OPTIONS,
-            ]}
-          />
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
+          <div className="md:col-span-4">
+            <SearchInput
+              value={searchQuery}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setCurrentPage(1);
+              }}
+              onClear={() => {
+                setSearchQuery("");
+                setCurrentPage(1);
+              }}
+              placeholder="Search property, floor, room, or bed label..."
+              aria-label="Search rooms and beds"
+            />
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:col-span-8 lg:grid-cols-5">
+            <Select
+              label="Customer"
+              value={customerFilter}
+              onChange={(e) => handleCustomerChange(e.target.value)}
+              options={[
+                { value: "all", label: "All Customers" },
+                ...customers.map((c) => ({
+                  value: c.id,
+                  label: c.businessName,
+                })),
+              ]}
+            />
+            <Select
+              label="Property"
+              value={propertyFilter}
+              onChange={(e) => handlePropertyChange(e.target.value)}
+              options={[
+                { value: "all", label: "All Properties" },
+                ...customerFilteredProperties.map((p) => ({
+                  value: p.id,
+                  label: p.name,
+                })),
+              ]}
+            />
+            <Select
+              label="Floor"
+              value={floorFilter}
+              onChange={(e) => {
+                setFloorFilter(e.target.value);
+                setCurrentPage(1);
+              }}
+              options={[
+                { value: "all", label: "All Floors" },
+                ...scopedFloorOptions.map((f) => ({
+                  value: f.id,
+                  label:
+                    propertyFilter === "all"
+                      ? `${f.name} (${propertyRecords.find((p) => p.id === f.propertyId)?.name ?? f.propertyId})`
+                      : f.name,
+                })),
+              ]}
+            />
+            <Select
+              label="Room Status"
+              value={roomStatusFilter}
+              onChange={(e) => {
+                setRoomStatusFilter(e.target.value as RoomStatus | "all");
+                setCurrentPage(1);
+              }}
+              options={[
+                { value: "all", label: "All Room Statuses" },
+                ...ROOM_STATUS_OPTIONS,
+              ]}
+            />
+            <Select
+              label="Bed Occupancy"
+              value={bedStatusFilter}
+              onChange={(e) => {
+                setBedStatusFilter(e.target.value as BedStatus | "all");
+                setCurrentPage(1);
+              }}
+              options={[
+                { value: "all", label: "All Bed Statuses" },
+                ...BED_STATUS_OPTIONS,
+              ]}
+            />
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
@@ -313,29 +509,25 @@ export function RoomsBedsListView() {
       </SurfaceCard>
 
       {/* Property -> Floor -> Room -> Bed Sections */}
-      {scopedProperties.length === 0 ? (
+      {paginatedProperties.length === 0 ? (
         <SurfaceCard className="bg-surface p-0">
           <EmptyState
             icon={DoorOpen}
-            title="No properties match your filters"
-            description="Adjust the customer or property filter to inspect floors, rooms, and beds."
+            title="No rooms or beds match your filters"
+            description="Adjust your search query or filters to inspect floors, rooms, and beds."
+            action={
+              hasFilters ? (
+                <Button variant="outline" size="sm" onClick={clearFilters}>
+                  Clear filters
+                </Button>
+              ) : undefined
+            }
           />
         </SurfaceCard>
       ) : (
         <div className="space-y-6">
-          {scopedProperties.map((property) => {
+          {paginatedProperties.map(({ property, floors: propertyFloors }) => {
             const owner = customers.find((c) => c.id === property.customerId);
-            const propertyFloors = floors
-              .filter(
-                (f) =>
-                  f.propertyId === property.id &&
-                  (floorFilter === "all" || f.id === floorFilter),
-              )
-              .sort((a, b) => a.floorNumber - b.floorNumber);
-
-            if (floorFilter !== "all" && propertyFloors.length === 0) {
-              return null;
-            }
 
             return (
               <SurfaceCard
@@ -373,37 +565,39 @@ export function RoomsBedsListView() {
                       {property.occupiedBeds}/{property.totalBeds} beds occupied
                     </p>
                   </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() =>
-                        setFloorModal({
-                          open: true,
-                          mode: "create",
-                          floor: null,
-                          defaultPropertyId: property.id,
-                        })
-                      }
-                    >
-                      <Layers className="h-3.5 w-3.5" aria-hidden="true" />
-                      Add Floor
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() =>
-                        setRoomModal({
-                          open: true,
-                          defaultPropertyId: property.id,
-                          defaultFloorId: propertyFloors[0]?.id,
-                        })
-                      }
-                    >
-                      <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                      Add Room
-                    </Button>
-                  </div>
+                  {canCreate ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() =>
+                          setFloorModal({
+                            open: true,
+                            mode: "create",
+                            floor: null,
+                            defaultPropertyId: property.id,
+                          })
+                        }
+                      >
+                        <Layers className="h-3.5 w-3.5" aria-hidden="true" />
+                        Add Floor
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() =>
+                          setRoomModal({
+                            open: true,
+                            defaultPropertyId: property.id,
+                            defaultFloorId: propertyFloors[0]?.floor.id,
+                          })
+                        }
+                      >
+                        <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                        Add Room
+                      </Button>
+                    </div>
+                  ) : null}
                 </div>
 
                 {/* Floor Sections */}
@@ -415,30 +609,8 @@ export function RoomsBedsListView() {
                   />
                 ) : (
                   <div className="divide-y divide-border">
-                    {propertyFloors.map((floor) => {
-                      const floorRooms = rooms
-                        .filter((r) => r.floorId === floor.id)
-                        .filter(
-                          (r) =>
-                            roomStatusFilter === "all" ||
-                            r.status === roomStatusFilter,
-                        )
-                        .filter((r) => {
-                          if (bedStatusFilter === "all") return true;
-                          return beds.some(
-                            (b) =>
-                              b.roomId === r.id && b.status === bedStatusFilter,
-                          );
-                        })
-                        .sort((a, b) =>
-                          a.roomNumber.localeCompare(b.roomNumber),
-                        );
-
-                      const totalRoomsOnFloor = rooms.filter(
-                        (r) => r.floorId === floor.id,
-                      ).length;
-
-                      return (
+                    {propertyFloors.map(
+                      ({ floor, totalRoomsOnFloor, rooms: floorRooms }) => (
                         <div key={floor.id} className="space-y-4 px-5 py-4">
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <div className="flex items-center gap-2">
@@ -451,41 +623,45 @@ export function RoomsBedsListView() {
                               </span>
                             </div>
                             <div className="flex items-center gap-1.5">
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() =>
-                                  setRoomModal({
-                                    open: true,
-                                    defaultPropertyId: property.id,
-                                    defaultFloorId: floor.id,
-                                  })
-                                }
-                              >
-                                <Plus
-                                  className="h-3.5 w-3.5"
-                                  aria-hidden="true"
-                                />
-                                Add Room
-                              </Button>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setFloorModal({
-                                    open: true,
-                                    mode: "edit",
-                                    floor,
-                                  })
-                                }
-                                aria-label={`Edit ${floor.name}`}
-                                className="flex h-7 w-7 items-center justify-center rounded-md text-subtle-foreground transition-colors hover:bg-surface-muted hover:text-foreground"
-                              >
-                                <Pencil
-                                  className="h-3.5 w-3.5"
-                                  aria-hidden="true"
-                                />
-                              </button>
-                              {totalRoomsOnFloor === 0 ? (
+                              {canCreate ? (
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() =>
+                                    setRoomModal({
+                                      open: true,
+                                      defaultPropertyId: property.id,
+                                      defaultFloorId: floor.id,
+                                    })
+                                  }
+                                >
+                                  <Plus
+                                    className="h-3.5 w-3.5"
+                                    aria-hidden="true"
+                                  />
+                                  Add Room
+                                </Button>
+                              ) : null}
+                              {canEdit ? (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setFloorModal({
+                                      open: true,
+                                      mode: "edit",
+                                      floor,
+                                    })
+                                  }
+                                  aria-label={`Edit ${floor.name}`}
+                                  className="flex h-7 w-7 items-center justify-center rounded-md text-subtle-foreground transition-colors hover:bg-surface-muted hover:text-foreground"
+                                >
+                                  <Pencil
+                                    className="h-3.5 w-3.5"
+                                    aria-hidden="true"
+                                  />
+                                </button>
+                              ) : null}
+                              {canEdit && totalRoomsOnFloor === 0 ? (
                                 <button
                                   type="button"
                                   onClick={() => setFloorToDelete(floor)}
@@ -505,20 +681,15 @@ export function RoomsBedsListView() {
                             <p className="rounded-lg border border-dashed border-border px-4 py-3 text-xs text-muted-foreground">
                               {totalRoomsOnFloor === 0
                                 ? "No rooms added on this floor yet."
-                                : "No rooms match the active room or bed status filters."}
+                                : "No rooms match the active filters."}
                             </p>
                           ) : (
                             <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-                              {floorRooms.map((room) => {
-                                const roomBeds = beds
-                                  .filter((b) => b.roomId === room.id)
-                                  .sort((a, b) =>
-                                    a.label.localeCompare(b.label),
-                                  );
-                                const occupiedCount = roomBeds.filter(
+                              {floorRooms.map(({ room, allRoomBeds }) => {
+                                const occupiedCount = allRoomBeds.filter(
                                   (b) => b.status === "occupied",
                                 ).length;
-                                const availableCount = roomBeds.filter(
+                                const availableCount = allRoomBeds.filter(
                                   (b) => b.status === "available",
                                 ).length;
 
@@ -554,7 +725,7 @@ export function RoomsBedsListView() {
                                       <div className="space-y-1.5">
                                         <div className="flex items-center justify-between text-[11px] text-subtle-foreground">
                                           <span>
-                                            Beds ({roomBeds.length}/
+                                            Beds ({allRoomBeds.length}/
                                             {room.maxCapacity})
                                           </span>
                                           <span className="font-mono tabular-nums">
@@ -562,13 +733,13 @@ export function RoomsBedsListView() {
                                             {availableCount} avail
                                           </span>
                                         </div>
-                                        {roomBeds.length === 0 ? (
+                                        {allRoomBeds.length === 0 ? (
                                           <p className="text-xs text-subtle-foreground">
                                             No beds configured yet.
                                           </p>
                                         ) : (
                                           <div className="flex flex-wrap gap-1.5">
-                                            {roomBeds.map((bed) => (
+                                            {allRoomBeds.map((bed) => (
                                               <button
                                                 key={bed.id}
                                                 type="button"
@@ -614,70 +785,122 @@ export function RoomsBedsListView() {
                             </div>
                           )}
                         </div>
-                      );
-                    })}
+                      ),
+                    )}
                   </div>
                 )}
               </SurfaceCard>
             );
           })}
+
+          {/* Pagination Footer */}
+          <SurfaceCard className="flex flex-col items-center justify-between gap-3 bg-surface px-4 py-3 text-xs text-muted-foreground sm:flex-row sm:px-5">
+            <span>
+              Showing{" "}
+              <strong className="font-semibold text-foreground tabular-nums">
+                {paginatedProperties.length}
+              </strong>{" "}
+              of{" "}
+              <strong className="font-semibold text-foreground tabular-nums">
+                {filteredStructure.length}
+              </strong>{" "}
+              properties · Page{" "}
+              <strong className="font-semibold text-foreground tabular-nums">
+                {safePage}
+              </strong>{" "}
+              of{" "}
+              <strong className="font-semibold text-foreground tabular-nums">
+                {totalPages}
+              </strong>
+            </span>
+
+            <div className="flex items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={safePage <= 1}
+                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+              >
+                <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                Previous
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={safePage >= totalPages}
+                onClick={() =>
+                  setCurrentPage((p) => Math.min(totalPages, p + 1))
+                }
+              >
+                Next
+                <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </Button>
+            </div>
+          </SurfaceCard>
         </div>
       )}
 
       {/* Modals & Drawers */}
-      <FloorFormModal
-        open={floorModal.open}
-        mode={floorModal.mode}
-        customers={customers}
-        properties={propertyRecords}
-        defaultCustomerId={
-          customerFilter !== "all" ? customerFilter : undefined
-        }
-        defaultPropertyId={floorModal.defaultPropertyId}
-        initialFloor={floorModal.floor}
-        onClose={() =>
-          setFloorModal({ open: false, mode: "create", floor: null })
-        }
-        onSubmit={(input) =>
-          floorModal.mode === "edit" && floorModal.floor
-            ? updateFloor(floorModal.floor.id, input)
-            : addFloor(input)
-        }
-      />
+      {(floorModal.mode === "create" && canCreate) ||
+      (floorModal.mode === "edit" && canEdit) ? (
+        <FloorFormModal
+          open={floorModal.open}
+          mode={floorModal.mode}
+          customers={customers}
+          properties={propertyRecords}
+          defaultCustomerId={
+            customerFilter !== "all" ? customerFilter : undefined
+          }
+          defaultPropertyId={floorModal.defaultPropertyId}
+          initialFloor={floorModal.floor}
+          onClose={() =>
+            setFloorModal({ open: false, mode: "create", floor: null })
+          }
+          onSubmit={(input) =>
+            floorModal.mode === "edit" && floorModal.floor
+              ? updateFloor(floorModal.floor.id, input)
+              : addFloor(input)
+          }
+        />
+      ) : null}
 
-      <RoomFormModal
-        open={roomModal.open}
-        mode="create"
-        customers={customers}
-        properties={propertyRecords}
-        floors={floors}
-        defaultCustomerId={
-          customerFilter !== "all" ? customerFilter : undefined
-        }
-        defaultPropertyId={roomModal.defaultPropertyId}
-        defaultFloorId={roomModal.defaultFloorId}
-        onClose={() => setRoomModal({ open: false })}
-        onSubmit={addRoom}
-      />
+      {canCreate ? (
+        <RoomFormModal
+          open={roomModal.open}
+          mode="create"
+          customers={customers}
+          properties={propertyRecords}
+          floors={floors}
+          defaultCustomerId={
+            customerFilter !== "all" ? customerFilter : undefined
+          }
+          defaultPropertyId={roomModal.defaultPropertyId}
+          defaultFloorId={roomModal.defaultFloorId}
+          onClose={() => setRoomModal({ open: false })}
+          onSubmit={addRoom}
+        />
+      ) : null}
 
       <BedDetailsDrawer
         bedId={activeBedId}
         onClose={() => setActiveBedId(null)}
       />
 
-      <ConfirmDialog
-        open={Boolean(floorToDelete)}
-        title={`Remove empty floor "${floorToDelete?.name ?? ""}"?`}
-        description="This floor has no rooms assigned. Removing it will update the property's floor count immediately."
-        confirmLabel="Remove Floor"
-        confirmVariant="danger"
-        onConfirm={() => {
-          if (floorToDelete) {
-            deleteEmptyFloor(floorToDelete.id);
-          }
-        }}
-        onClose={() => setFloorToDelete(null)}
-      />
+      {canEdit ? (
+        <ConfirmDialog
+          open={Boolean(floorToDelete)}
+          title={`Remove empty floor "${floorToDelete?.name ?? ""}"?`}
+          description="This floor has no rooms assigned. Removing it will update the property's floor count immediately."
+          confirmLabel="Remove Floor"
+          confirmVariant="danger"
+          onConfirm={() => {
+            if (floorToDelete) {
+              deleteEmptyFloor(floorToDelete.id);
+            }
+          }}
+          onClose={() => setFloorToDelete(null)}
+        />
+      ) : null}
     </PageContainer>
   );
 }

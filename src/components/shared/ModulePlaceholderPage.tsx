@@ -50,7 +50,7 @@ export function ModulePlaceholderPage({
         <EmptyState
           icon={Icon}
           title={`${title} is not connected yet`}
-          description="This route is prepared inside the BinRo Admin application shell. Live data operations and workflows will be built in subsequent stages after the shared Supabase schema is finalized."
+          description="This module is currently unavailable."
           action={
             <Link
               href="/"

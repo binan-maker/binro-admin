@@ -316,7 +316,7 @@ export function OnboardingWorkflowView({
               </h2>
               <p className="text-xs text-muted-foreground">
                 Link this onboarding to an existing registered customer or
-                create a new customer using the shared Stage 4 form.
+                create a new customer.
               </p>
             </div>
             <Button
@@ -448,7 +448,7 @@ export function OnboardingWorkflowView({
                 <strong className="text-foreground">
                   {customer?.businessName}
                 </strong>{" "}
-                or register a new one using the shared Stage 5 form.
+                or register a new one.
               </p>
             </div>
             <Button
@@ -561,7 +561,7 @@ export function OnboardingWorkflowView({
                 <strong className="text-foreground">
                   {effectiveProperty?.name ?? "selected property"}
                 </strong>{" "}
-                using the shared Stage 6 engine.
+                directly here.
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
@@ -730,7 +730,7 @@ export function OnboardingWorkflowView({
                   Step 4: Tenant Import
                 </h2>
                 <p className="text-xs text-muted-foreground">
-                  Uses the exact Stage 7 Excel/CSV Bulk Import wizard scoped to{" "}
+                  Import tenants via Excel or CSV scoped to{" "}
                   <strong className="text-foreground">
                     {effectiveProperty?.name ?? "selected property"}
                   </strong>

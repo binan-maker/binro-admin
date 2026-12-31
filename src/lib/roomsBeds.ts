@@ -80,6 +80,10 @@ export const BED_STATUS_OPTIONS = (
   label: BED_STATUS_LABELS[value],
 }));
 
+export const BED_MANUAL_STATUS_OPTIONS = BED_STATUS_OPTIONS.filter(
+  (option) => option.value !== "occupied",
+);
+
 export const BED_CHIP_CLASSES: Record<BedStatus, string> = {
   available: "border-success-border bg-success-subtle text-success hover:border-success/50",
   occupied: "border-brand-border bg-brand-subtle text-brand hover:border-brand/50",

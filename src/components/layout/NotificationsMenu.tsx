@@ -16,21 +16,21 @@ const INITIAL_DEMO_NOTIFICATIONS: readonly DemoNotification[] = [
   {
     id: "notif-1",
     title: "Payment verification pending",
-    detail: "Sample: GreenView PG invoice awaits review.",
+    detail: "GreenView PG invoice awaits review.",
     time: "2h ago",
     unread: true,
   },
   {
     id: "notif-2",
-    title: "Onboarding step incomplete",
-    detail: "Sample: NorthStar Stays has not added room inventory.",
+    title: "Property setup incomplete",
+    detail: "UrbanNest Hospitality has not added a property yet.",
     time: "5h ago",
     unread: true,
   },
   {
     id: "notif-3",
     title: "New support ticket opened",
-    detail: "Sample: Billing receipt export query received.",
+    detail: "Billing receipt export query received.",
     time: "1d ago",
     unread: false,
   },
@@ -78,7 +78,7 @@ export function NotificationsMenu() {
       <button
         type="button"
         onClick={() => setOpen((prev) => !prev)}
-        aria-label={`Notifications${unreadCount > 0 ? ` (${unreadCount} unread sample items)` : ""}`}
+        aria-label={`Notifications${unreadCount > 0 ? ` (${unreadCount} unread)` : ""}`}
         aria-expanded={open}
         aria-haspopup="menu"
         className="relative flex h-9 w-9 items-center justify-center rounded-lg border border-transparent text-muted-foreground transition-colors duration-150 hover:bg-surface-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
@@ -98,14 +98,9 @@ export function NotificationsMenu() {
           className="absolute right-0 mt-2 w-[320px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-border bg-surface shadow-[var(--shadow-popover)]"
         >
           <div className="flex items-center justify-between border-b border-border px-4 py-3">
-            <div>
-              <p className="text-sm font-semibold text-foreground">
-                Notifications
-              </p>
-              <p className="text-xs text-muted-foreground">
-                Demo preview items
-              </p>
-            </div>
+            <p className="text-sm font-semibold text-foreground">
+              Notifications
+            </p>
             {unreadCount > 0 ? (
               <button
                 type="button"
@@ -141,10 +136,6 @@ export function NotificationsMenu() {
               </li>
             ))}
           </ul>
-
-          <div className="border-t border-border bg-surface px-4 py-2 text-center text-[11px] text-muted-foreground">
-            Live notification delivery is deferred until backend setup.
-          </div>
         </div>
       ) : null}
     </div>

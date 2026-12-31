@@ -235,7 +235,6 @@ export function SupportTicketsListView() {
       <SectionHeading
         as="h1"
         title="Support Tickets"
-        description="Triage, assign, track, and resolve customer support requests for BinRo PG owners."
         action={
           <Button
             variant="primary"
@@ -313,20 +312,6 @@ export function SupportTicketsListView() {
             options={[
               { value: "all", label: "All Categories" },
               ...TICKET_CATEGORY_OPTIONS,
-            ]}
-          />
-
-          <Select
-            aria-label="Filter by assigned admin"
-            value={assigneeFilter}
-            onChange={(e) => {
-              setAssigneeFilter(e.target.value);
-              setPage(1);
-            }}
-            options={[
-              { value: "all", label: "All Assignees" },
-              { value: "unassigned", label: "Unassigned" },
-              ...supportAdmins.map((a) => ({ value: a.id, label: a.name })),
             ]}
           />
 
@@ -447,20 +432,6 @@ export function SupportTicketsListView() {
                     <th className="px-3.5 py-3">
                       <button
                         type="button"
-                        onClick={() => handleSort("assigned")}
-                        className="inline-flex items-center gap-1 hover:text-foreground"
-                      >
-                        Assigned Admin
-                        <SortIcon
-                          field="assigned"
-                          activeField={sortField}
-                          direction={sortDirection}
-                        />
-                      </button>
-                    </th>
-                    <th className="px-3.5 py-3">
-                      <button
-                        type="button"
                         onClick={() => handleSort("createdAt")}
                         className="inline-flex items-center gap-1 hover:text-foreground"
                       >
@@ -508,9 +479,6 @@ export function SupportTicketsListView() {
                     const customer = customerMap.get(ticket.customerId);
                     const property = ticket.propertyId
                       ? propertyMap.get(ticket.propertyId)
-                      : undefined;
-                    const assignee = ticket.assignedAdminId
-                      ? adminMap.get(ticket.assignedAdminId)
                       : undefined;
 
                     return (
@@ -571,17 +539,6 @@ export function SupportTicketsListView() {
                             {TICKET_PRIORITY_LABELS[ticket.priority]}
                           </StatusTag>
                         </td>
-                        <td className="px-3.5 py-3">
-                          {assignee ? (
-                            <span className="text-foreground">
-                              {assignee.name}
-                            </span>
-                          ) : (
-                            <span className="italic text-subtle-foreground">
-                              Unassigned
-                            </span>
-                          )}
-                        </td>
                         <td className="whitespace-nowrap px-3.5 py-3 font-mono text-muted-foreground">
                           {formatShortDate(ticket.createdAt.slice(0, 10))}
                         </td>
@@ -616,9 +573,6 @@ export function SupportTicketsListView() {
                 const customer = customerMap.get(ticket.customerId);
                 const property = ticket.propertyId
                   ? propertyMap.get(ticket.propertyId)
-                  : undefined;
-                const assignee = ticket.assignedAdminId
-                  ? adminMap.get(ticket.assignedAdminId)
                   : undefined;
 
                 return (
@@ -656,8 +610,7 @@ export function SupportTicketsListView() {
 
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
                       <span>
-                        {TICKET_CATEGORY_LABELS[ticket.category]} ·{" "}
-                        {assignee ? assignee.name : "Unassigned"} · Updated{" "}
+                        {TICKET_CATEGORY_LABELS[ticket.category]} · Updated{" "}
                         {formatShortDate(ticket.updatedAt.slice(0, 10))}
                       </span>
                       <Link

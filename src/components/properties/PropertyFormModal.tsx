@@ -50,7 +50,10 @@ function buildInitialValues(
   };
 }
 
-function validate(values: PropertyFormInput): FieldErrors {
+function validate(
+  values: PropertyFormInput,
+  mode: "create" | "edit",
+): FieldErrors {
   const errors: FieldErrors = {};
 
   if (!values.customerId) {
@@ -88,9 +91,11 @@ function validate(values: PropertyFormInput): FieldErrors {
     }
   }
 
-  const parsedFloors = Number.parseInt(values.floors, 10);
-  if (Number.isNaN(parsedFloors) || parsedFloors < 1 || parsedFloors > 50) {
-    errors.floors = "Enter a floor count between 1 and 50.";
+  if (mode === "create") {
+    const parsedFloors = Number.parseInt(values.floors, 10);
+    if (Number.isNaN(parsedFloors) || parsedFloors < 1 || parsedFloors > 50) {
+      errors.floors = "Enter a floor count between 1 and 50.";
+    }
   }
 
   return errors;
@@ -133,7 +138,7 @@ function PropertyFormDialogBody({
 
   const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const validationErrors = validate(values);
+    const validationErrors = validate(values, mode);
     if (Object.keys(validationErrors).length > 0) {
       setErrors(validationErrors);
       return;
@@ -173,7 +178,7 @@ function PropertyFormDialogBody({
             </h2>
             <p className="mt-0.5 text-xs text-muted-foreground">
               {mode === "create"
-                ? "Register a PG property under an existing customer. Rooms and beds will be managed in Stage 6."
+                ? "Register a PG property under an existing customer and generate its initial floor records."
                 : `Update details for ${initialProperty?.id}. Ownership cannot be changed silently during edit.`}
             </p>
           </div>
@@ -405,13 +410,24 @@ function PropertyFormDialogBody({
                 </legend>
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                   <Input
-                    label="Number of Floors"
+                    label={
+                      mode === "create"
+                        ? "Initial Number of Floors"
+                        : "Number of Floors (Derived)"
+                    }
                     type="number"
-                    min={1}
+                    min={mode === "create" ? 1 : 0}
                     max={50}
                     value={values.floors}
+                    disabled={mode === "edit"}
+                    readOnly={mode === "edit"}
                     onChange={(e) => updateField("floors", e.target.value)}
                     error={errors.floors}
+                    helperText={
+                      mode === "edit"
+                        ? "Derived from existing floor records. Add or remove floors in Rooms & Beds."
+                        : "Creates this many initial floor records (Ground Floor, First Floor, etc.)."
+                    }
                   />
                   <Select
                     label="Property Status"
@@ -439,8 +455,8 @@ function PropertyFormDialogBody({
                   />
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  Rooms and beds are optional at this stage and will be configured
-                  separately in Stage 6 — Rooms &amp; Beds Management.
+                  Floors, rooms, and beds can be configured further anytime from the
+                  Rooms &amp; Beds module.
                 </p>
               </fieldset>
             </form>

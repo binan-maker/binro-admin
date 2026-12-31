@@ -120,7 +120,7 @@ export function CommandSearchModal({ open, onClose }: CommandSearchModalProps) {
               setActiveIndex(0);
             }}
             onKeyDown={handleInputKeyDown}
-            placeholder="Jump to a section (e.g. Properties, Tenants, Settings)..."
+            placeholder="Jump to a section..."
             className="h-12 flex-1 bg-transparent text-sm text-foreground placeholder:text-subtle-foreground focus:outline-none"
           />
           <button
@@ -188,7 +188,7 @@ export function CommandSearchModal({ open, onClose }: CommandSearchModalProps) {
         </div>
 
         <div className="flex items-center justify-between border-t border-border bg-surface px-4 py-2 text-[11px] text-muted-foreground">
-          <span>Navigation search · Entity search connects with database</span>
+          <span>Use arrow keys to navigate</span>
           <span className="font-mono">Esc</span>
         </div>
       </div>

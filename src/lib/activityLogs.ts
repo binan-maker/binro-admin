@@ -17,11 +17,11 @@ export const ACTIVITY_CATEGORY_LABELS: Record<ActivityCategory, string> = {
   property_management: "Property Management",
   rooms_beds: "Rooms & Beds",
   tenant_management: "Tenant Management",
-  onboarding: "Onboarding",
+  onboarding: "Setup",
   subscriptions: "Subscriptions",
   payments_revenue: "Payments & Revenue",
   support_tickets: "Support Tickets",
-  admin_users_roles: "Admin Users & Roles",
+  admin_users_roles: "Access",
   security_settings: "Security & Settings",
 };
 
@@ -30,11 +30,11 @@ export const ACTIVITY_MODULE_LABELS: Record<ActivityModuleKey, string> = {
   properties: "Properties",
   "rooms-beds": "Rooms & Beds",
   tenants: "Tenants",
-  onboarding: "Onboarding",
+  onboarding: "Setup",
   subscriptions: "Subscriptions",
   payments: "Payments & Revenue",
   support: "Support Tickets",
-  "admin-users": "Admin Users & Roles",
+  "admin-users": "Access",
   "activity-logs": "Activity Logs",
   settings: "Settings",
 };
@@ -48,7 +48,7 @@ export const ACTIVITY_ACTION_TYPE_LABELS: Record<ActivityActionType, string> = {
   financial: "Financial",
   import: "Bulk Import",
   permission_change: "Permission Change",
-  access_denied: "Access Denied (Demo)",
+  access_denied: "Access Denied",
 };
 
 export const ACTIVITY_ACTION_TYPE_VARIANTS: Record<
@@ -74,18 +74,22 @@ export const ACTIVITY_SEVERITY_LABELS: Record<ActivitySeverity, string> = {
 
 export const ACTIVITY_CATEGORY_OPTIONS = [
   { value: "", label: "All Categories" },
-  ...(Object.keys(ACTIVITY_CATEGORY_LABELS) as ActivityCategory[]).map((key) => ({
-    value: key,
-    label: ACTIVITY_CATEGORY_LABELS[key],
-  })),
+  ...(Object.keys(ACTIVITY_CATEGORY_LABELS) as ActivityCategory[])
+    .filter((key) => key !== "admin_users_roles" && key !== "onboarding")
+    .map((key) => ({
+      value: key,
+      label: ACTIVITY_CATEGORY_LABELS[key],
+    })),
 ];
 
 export const ACTIVITY_MODULE_OPTIONS = [
   { value: "", label: "All Modules" },
-  ...(Object.keys(ACTIVITY_MODULE_LABELS) as ActivityModuleKey[]).map((key) => ({
-    value: key,
-    label: ACTIVITY_MODULE_LABELS[key],
-  })),
+  ...(Object.keys(ACTIVITY_MODULE_LABELS) as ActivityModuleKey[])
+    .filter((key) => key !== "admin-users" && key !== "onboarding")
+    .map((key) => ({
+      value: key,
+      label: ACTIVITY_MODULE_LABELS[key],
+    })),
 ];
 
 export const ACTIVITY_ACTION_TYPE_OPTIONS = [
@@ -128,7 +132,7 @@ export function getActivityEntityHref(entry: ActivityLogRecord): string | null {
     case "tenant":
       return `/tenants/${entry.entityId}`;
     case "onboarding":
-      return `/onboarding/${entry.entityId}`;
+      return null;
     case "subscription":
       return `/subscriptions/${entry.entityId}`;
     case "payment":
@@ -138,9 +142,8 @@ export function getActivityEntityHref(entry: ActivityLogRecord): string | null {
     case "support_ticket":
       return `/support/${entry.entityId}`;
     case "admin_user":
-      return `/admin-users/${entry.entityId}`;
     case "admin_role":
-      return "/admin-users?tab=roles";
+      return null;
     case "import_job":
       return "/tenants/import";
     case "settings":

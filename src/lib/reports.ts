@@ -32,7 +32,11 @@ import type {
   TicketPriority,
   TicketStatus,
 } from "@/types";
-import { ACCOUNT_STATUS_LABELS, SUBSCRIPTION_STATUS_LABELS } from "./customers";
+import {
+  ACCOUNT_STATUS_LABELS,
+  SUBSCRIPTION_STATUS_LABELS,
+  computeAllCustomerSetupSummaries,
+} from "./customers";
 import { PROPERTY_STATUS_LABELS } from "./properties";
 import { computePropertyRoomRelationship } from "./roomsBeds";
 import { TENANCY_STATUS_LABELS, isOccupyingStatus } from "./tenants";
@@ -65,7 +69,7 @@ export const REPORT_CATEGORIES: readonly ReportCategoryMeta[] = [
     key: "customers",
     label: "Customer Reports",
     shortLabel: "Customers",
-    description: "PG owner growth, account health, onboarding backlog, and regional footprint.",
+    description: "PG owner growth, account health, setup completion, and regional footprint.",
     filenameBase: "binro-customer-report",
   },
   {
@@ -563,13 +567,27 @@ export function computeBusinessOverviewReport(params: {
 export function computeCustomerReport(params: {
   customers: readonly Customer[];
   properties: readonly Property[];
+  floors: readonly Floor[];
+  rooms: readonly Room[];
+  beds: readonly Bed[];
+  tenants: readonly Tenant[];
   subscriptions: readonly SubscriptionRecord[];
   filters: ReportFilters;
   range: ReportDateRange;
   referenceDateIso: string;
 }): CustomerReport {
-  const { customers, properties, subscriptions, filters, range, referenceDateIso } =
-    params;
+  const {
+    customers,
+    properties,
+    floors,
+    rooms,
+    beds,
+    tenants,
+    subscriptions,
+    filters,
+    range,
+    referenceDateIso,
+  } = params;
 
   const propCountByCustomer = new Map<string, number>();
   for (const p of properties) {
@@ -679,6 +697,19 @@ export function computeCustomerReport(params: {
     joinedDate: customer.joinedDate,
   }));
 
+  const setupSummaries = computeAllCustomerSetupSummaries(
+    scoped,
+    properties,
+    floors,
+    rooms,
+    beds,
+    tenants,
+  );
+  const incompleteSetup = scoped.filter((c) => {
+    const summary = setupSummaries.get(c.id);
+    return summary && summary.status !== "setup_complete";
+  }).length;
+
   return {
     totalCustomers: scoped.length,
     newCustomersInPeriod: newInPeriod.length,
@@ -687,11 +718,7 @@ export function computeCustomerReport(params: {
     suspendedCustomers: accountCounts.suspended,
     activeSubscriptions: subCounts.active,
     expiredSubscriptions: subCounts.expired,
-    awaitingOnboarding: scoped.filter(
-      (c) =>
-        c.onboardingStatus === "pending" ||
-        c.onboardingStatus === "in_progress",
-    ).length,
+    incompleteSetup,
     growthSeries,
     byAccountStatus,
     bySubscriptionStatus,

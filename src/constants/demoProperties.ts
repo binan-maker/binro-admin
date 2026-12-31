@@ -376,7 +376,7 @@ export const INITIAL_DEMO_PROPERTIES: readonly Property[] = [
     },
     floors: 2,
     status: "under_setup",
-    adminNotes: "Awaiting final bed allocation schema in Stage 6.",
+    adminNotes: "Awaiting final bed allocation review.",
     roomCount: 12,
     totalBeds: 30,
     occupiedBeds: 14,

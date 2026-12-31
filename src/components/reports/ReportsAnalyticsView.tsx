@@ -2,20 +2,15 @@
 
 import { useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { Calendar, CheckCircle2, Info, RefreshCw } from "lucide-react";
-import type {
-  ReportCategoryKey,
-  ReportDatePreset,
-  ReportFilters,
-} from "@/types";
+import { CheckCircle2, RefreshCw } from "lucide-react";
+import type { ReportCategoryKey, ReportFilters } from "@/types";
 import { useCustomers } from "@/components/customers";
-import { Button, Input, PageContainer, Select, StatusTag } from "@/components/ui";
+import { Button, DateRangePicker, PageContainer } from "@/components/ui";
 import { useMounted } from "@/hooks";
 import {
   DEFAULT_REPORT_FILTERS,
   DEMO_REFERENCE_DATE,
   REPORT_CATEGORIES,
-  REPORT_DATE_PRESET_OPTIONS,
   cn,
   computeBusinessOverviewReport,
   computeCustomerReport,
@@ -38,6 +33,16 @@ import { TenantReportView } from "./TenantReportView";
 import { SubscriptionReportView } from "./SubscriptionReportView";
 import { RevenueReportView } from "./RevenueReportView";
 import { SupportReportView } from "./SupportReportView";
+
+const TAB_LABELS: Record<ReportCategoryKey, string> = {
+  overview: "Business Overview",
+  customers: "Customers",
+  properties: "Properties",
+  tenants: "Tenants",
+  subscriptions: "Subscriptions",
+  revenue: "Revenue",
+  support: "Support",
+};
 
 const VALID_CATEGORY_KEYS = new Set<ReportCategoryKey>(
   REPORT_CATEGORIES.map((c) => c.key),
@@ -71,19 +76,26 @@ export function ReportsAnalyticsView() {
 
   const referenceDateIso = mounted ? getTodayIsoDate() : DEMO_REFERENCE_DATE;
 
+  const activeCustomRange = useMemo(
+    () => ({
+      startDate: filters.customStart || "2026-01-01",
+      endDate: filters.customEnd || referenceDateIso,
+    }),
+    [filters.customStart, filters.customEnd, referenceDateIso],
+  );
+
   const dateRange = useMemo(
     () =>
       resolveReportDateRange(
-        filters.preset,
+        filters.customStart && filters.customEnd ? "custom" : "all",
         filters.customStart,
         filters.customEnd,
         referenceDateIso,
       ),
-    [filters.preset, filters.customStart, filters.customEnd, referenceDateIso],
+    [filters.customStart, filters.customEnd, referenceDateIso],
   );
 
   // All 7 reports compute live from the single shared CustomersProvider store.
-  // refreshTick allows manual re-computation feedback without inventing data.
   const computedReports = useMemo(() => {
     void refreshTick;
     const overview = computeBusinessOverviewReport({
@@ -104,6 +116,10 @@ export function ReportsAnalyticsView() {
     const customerReport = computeCustomerReport({
       customers,
       properties: propertyRecords,
+      floors,
+      rooms,
+      beds,
+      tenants,
       subscriptions,
       filters,
       range: dateRange,
@@ -213,59 +229,54 @@ export function ReportsAnalyticsView() {
 
   const handleResetFilters = () => {
     setFilters(DEFAULT_REPORT_FILTERS);
-    setNoticeMessage("All report filters reset.");
+    setNoticeMessage("Filters reset.");
   };
 
   const handleRefresh = () => {
     setRefreshTick((n) => n + 1);
     setLastRefreshedAt(getNowTimestamp());
-    setNoticeMessage("Reports refreshed from live workspace data.");
+    setNoticeMessage("Refreshed.");
   };
 
   return (
-    <PageContainer className="space-y-6 bg-background">
-      {/* Print-only Executive Header */}
+    <PageContainer className="space-y-7 bg-background">
+      {/* Print-only Header */}
       <div className="print-only border-b border-border pb-4">
         <h1 className="text-xl font-semibold text-foreground">
-          BinRo Admin — {activeCategoryMeta.label}
+          BinRo Admin — {TAB_LABELS[activeCategoryMeta.key]}
         </h1>
         <p className="mt-1 text-xs text-muted-foreground">
-          Date Range: {dateRange.label} · Demonstration data derived from shared platform records
+          {dateRange.label}
           {lastRefreshedAt ? ` · Refreshed ${lastRefreshedAt}` : ""}
         </p>
       </div>
 
       {/* Main Page Header */}
-      <header className="no-print flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-        <div className="space-y-1.5">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-              Reports &amp; Analytics
-            </h1>
-            <StatusTag variant="neutral">Demonstration data</StatusTag>
-          </div>
-          <p className="max-w-2xl text-sm text-muted-foreground">
-            Analyze platform growth, property capacity, tenants, subscriptions, verified
-            BinRo revenue, and support performance from one unified dataset.
-          </p>
-        </div>
+      <header className="no-print flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <h1 className="text-2xl font-semibold tracking-tight text-foreground">
+          Reports &amp; Analytics
+        </h1>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="w-[168px]">
-            <Select
-              aria-label="Report date range"
-              value={filters.preset}
-              options={REPORT_DATE_PRESET_OPTIONS}
-              onChange={(e) =>
-                updateFilters({
-                  preset: e.target.value as ReportDatePreset,
-                })
-              }
-            />
-          </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <DateRangePicker
+            value={activeCustomRange}
+            onApply={(range) =>
+              updateFilters({
+                preset: "custom",
+                customStart: range.startDate,
+                customEnd: range.endDate,
+              })
+            }
+            ariaLabel="Report date range"
+          />
 
-          <Button variant="outline" size="md" onClick={handleRefresh}>
-            <RefreshCw className="h-4 w-4" aria-hidden="true" />
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleRefresh}
+            className="h-9 px-3"
+          >
+            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
             Refresh
           </Button>
 
@@ -276,112 +287,64 @@ export function ReportsAnalyticsView() {
         </div>
       </header>
 
-      {/* Custom Date Range Inline Inputs */}
-      {filters.preset === "custom" ? (
-        <div className="no-print flex flex-wrap items-end gap-3 rounded-xl border border-border bg-surface p-4 shadow-subtle">
-          <div className="flex items-center gap-2 self-center pr-2 text-xs font-medium text-muted-foreground">
-            <Calendar className="h-4 w-4 text-brand" aria-hidden="true" />
-            Custom Date Range
+      {/* Navigation Tabs + Compact Filters */}
+      <div className="no-print space-y-4">
+        <nav
+          aria-label="Report categories"
+          className="overflow-x-auto border-b border-border/80"
+        >
+          <div className="flex min-w-max items-center gap-1">
+            {REPORT_CATEGORIES.map((category) => {
+              const isActive = activeCategory === category.key;
+              return (
+                <button
+                  key={category.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  onClick={() => {
+                    setActiveCategory(category.key);
+                    setNoticeMessage(null);
+                  }}
+                  className={cn(
+                    "relative whitespace-nowrap px-3.5 py-2.5 text-sm font-medium transition-colors",
+                    isActive
+                      ? "text-brand"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {TAB_LABELS[category.key]}
+                  {isActive ? (
+                    <span
+                      className="absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-brand"
+                      aria-hidden="true"
+                    />
+                  ) : null}
+                </button>
+              );
+            })}
           </div>
-          <div className="w-[175px]">
-            <Input
-              label="From Date"
-              type="date"
-              value={filters.customStart}
-              onChange={(e) => updateFilters({ customStart: e.target.value })}
-            />
-          </div>
-          <div className="w-[175px]">
-            <Input
-              label="To Date"
-              type="date"
-              value={filters.customEnd}
-              onChange={(e) => updateFilters({ customEnd: e.target.value })}
-            />
-          </div>
-          <p className="self-center text-xs text-muted-foreground">
-            Active boundary: <span className="font-medium text-foreground">{dateRange.label}</span>
-          </p>
-        </div>
-      ) : null}
+        </nav>
 
-      {/* Feedback / Demo Data Notice */}
-      <div className="no-print flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-surface-muted/60 px-4 py-2.5 text-xs text-muted-foreground">
-        <span className="inline-flex items-center gap-2">
-          <Info className="h-3.5 w-3.5 shrink-0 text-brand" aria-hidden="true" />
-          All reports compute dynamically from shared Stage 4–11 demonstration records.
-          {lastRefreshedAt ? ` Last refreshed: ${lastRefreshedAt}.` : ""}
-        </span>
-        {noticeMessage ? (
-          <span className="inline-flex items-center gap-1.5 font-medium text-success">
-            <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
-            {noticeMessage}
-          </span>
-        ) : null}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <ReportFilterBar
+            category={activeCategory}
+            filters={filters}
+            customers={customers}
+            properties={propertyRecords}
+            hasActiveFilters={hasActiveFilters}
+            onChange={updateFilters}
+            onReset={handleResetFilters}
+          />
+
+          {noticeMessage ? (
+            <div className="flex items-center gap-1.5 text-xs font-medium text-success">
+              <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{noticeMessage}</span>
+            </div>
+          ) : null}
+        </div>
       </div>
-
-      {/* Category Tabs Navigation */}
-      <nav
-        aria-label="Report categories"
-        className="no-print overflow-x-auto border-b border-border"
-      >
-        <div className="flex min-w-max items-center gap-1">
-          {REPORT_CATEGORIES.map((category) => {
-            const isActive = activeCategory === category.key;
-            return (
-              <button
-                key={category.key}
-                type="button"
-                role="tab"
-                aria-selected={isActive}
-                onClick={() => {
-                  setActiveCategory(category.key);
-                  setNoticeMessage(null);
-                }}
-                className={cn(
-                  "relative whitespace-nowrap px-4 py-2.5 text-sm font-medium transition-colors",
-                  isActive
-                    ? "text-brand"
-                    : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                <span className="hidden sm:inline">{category.label}</span>
-                <span className="sm:hidden">{category.shortLabel}</span>
-                {isActive ? (
-                  <span
-                    className="absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-brand"
-                    aria-hidden="true"
-                  />
-                ) : null}
-              </button>
-            );
-          })}
-        </div>
-      </nav>
-
-      {/* Active Category Description */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 className="text-base font-semibold text-foreground">
-            {activeCategoryMeta.label}
-          </h2>
-          <p className="text-xs text-muted-foreground">
-            {activeCategoryMeta.description}
-          </p>
-        </div>
-        <StatusTag variant="brand">{dateRange.label}</StatusTag>
-      </div>
-
-      {/* Contextual Filters */}
-      <ReportFilterBar
-        category={activeCategory}
-        filters={filters}
-        customers={customers}
-        properties={propertyRecords}
-        hasActiveFilters={hasActiveFilters}
-        onChange={updateFilters}
-        onReset={handleResetFilters}
-      />
 
       {/* Active Report Content */}
       {activeCategory === "overview" ? (

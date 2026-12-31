@@ -215,7 +215,6 @@ export function TenantListView() {
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <SectionHeading
             title="Tenants"
-            description="Manage PG residents across all customer properties, assign available beds, track tenancy history, and bulk import spreadsheets."
           />
           <div className="flex flex-wrap items-center gap-2">
             <Link

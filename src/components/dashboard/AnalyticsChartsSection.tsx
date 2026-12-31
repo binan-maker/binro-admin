@@ -16,16 +16,20 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import {
-  DEMO_SUBSCRIPTION_DISTRIBUTION,
-  type MonthlyMetricPoint,
-} from "@/constants/demoOverview";
-import { Skeleton, StatusTag, SurfaceCard } from "@/components/ui";
+import type { MonthlyMetricPoint } from "@/constants/demoOverview";
+import { Skeleton, SurfaceCard } from "@/components/ui";
 import { useMounted } from "@/hooks";
 import { formatCount, formatINR, formatINRCompact } from "@/lib";
 
+export interface SubscriptionSlice {
+  name: string;
+  value: number;
+  color: string;
+}
+
 interface AnalyticsChartsSectionProps {
   data: readonly MonthlyMetricPoint[];
+  subscriptionDistribution: readonly SubscriptionSlice[];
   rangeLabel: string;
 }
 
@@ -37,7 +41,7 @@ const AXIS_TICK_STYLE = {
 const TOOLTIP_STYLE = {
   backgroundColor: "#ffffff",
   border: "1px solid #e5e7eb",
-  borderRadius: "8px",
+  borderRadius: "10px",
   boxShadow: "0 10px 28px rgba(17, 24, 39, 0.08)",
   fontSize: "12px",
   color: "#111827",
@@ -46,13 +50,10 @@ const TOOLTIP_STYLE = {
 
 function ChartPlaceholder() {
   return (
-    <div className="flex h-[240px] flex-col justify-end gap-3 pt-4">
+    <div className="flex h-[220px] flex-col justify-end gap-3 pt-4">
       <div className="flex h-full items-end gap-2">
-        {[40, 55, 48, 70, 62, 85].map((height, index) => (
-          <Skeleton
-            key={index}
-            className="flex-1 rounded-t-md"
-          />
+        {[40, 55, 48, 70, 62, 85].map((_, index) => (
+          <Skeleton key={index} className="flex-1 rounded-t-md" />
         ))}
       </div>
       <Skeleton className="h-3 w-full" />
@@ -62,50 +63,47 @@ function ChartPlaceholder() {
 
 export function AnalyticsChartsSection({
   data,
+  subscriptionDistribution,
   rangeLabel,
 }: AnalyticsChartsSectionProps) {
   const mounted = useMounted();
   const mutableData = [...data];
-  const distributionTotal = DEMO_SUBSCRIPTION_DISTRIBUTION.reduce(
+  const visibleDistribution = subscriptionDistribution.filter(
+    (item) => item.value > 0,
+  );
+  const distributionTotal = subscriptionDistribution.reduce(
     (sum, item) => sum + item.value,
     0,
   );
 
   return (
-    <section aria-label="Platform analytics charts" className="space-y-4">
+    <section aria-label="Analytics" className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <h2 className="text-sm font-semibold tracking-tight text-foreground">
-            Analytics
-          </h2>
-          <StatusTag>Sample data</StatusTag>
-        </div>
-        <span className="text-xs text-muted-foreground">{rangeLabel}</span>
+        <h2 className="text-sm font-semibold tracking-tight text-foreground">
+          Analytics
+        </h2>
+        <span className="text-xs text-subtle-foreground tabular-nums">
+          {rangeLabel}
+        </span>
       </div>
 
-      {/* Row 1: Primary Growth & Verified Subscription Revenue */}
+      {/* Row 1: Growth & Verified Subscription Revenue */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        {/* Chart A: Customer Growth */}
         <SurfaceCard className="bg-surface">
-          <div className="mb-4 flex items-start justify-between gap-3">
-            <div>
-              <h3 className="text-sm font-semibold text-foreground">
-                Customer Growth
-              </h3>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                Monthly new PG owner registrations
-              </p>
-            </div>
+          <div className="mb-4 flex items-center justify-between gap-3">
+            <h3 className="text-sm font-semibold text-foreground">
+              Customer Growth
+            </h3>
             <span className="font-mono text-xs text-muted-foreground tabular-nums">
-              Total:{" "}
               {formatCount(
                 mutableData.reduce((sum, item) => sum + item.customers, 0),
-              )}
+              )}{" "}
+              added
             </span>
           </div>
 
           {mounted ? (
-            <div className="h-[240px] w-full">
+            <div className="h-[220px] w-full">
               <ResponsiveContainer width="100%" height="100%">
                 <AreaChart
                   data={mutableData}
@@ -145,7 +143,7 @@ export function AnalyticsChartsSection({
                     labelStyle={{ fontWeight: 600, marginBottom: 2 }}
                     formatter={(value) => [
                       `${Number(value)} customers`,
-                      "New registrations",
+                      "New",
                     ]}
                   />
                   <Area
@@ -154,7 +152,12 @@ export function AnalyticsChartsSection({
                     stroke="#1d4ed8"
                     strokeWidth={2}
                     fill="url(#customerGrowthFill)"
-                    activeDot={{ r: 5, fill: "#1d4ed8", stroke: "#ffffff", strokeWidth: 2 }}
+                    activeDot={{
+                      r: 4,
+                      fill: "#1d4ed8",
+                      stroke: "#ffffff",
+                      strokeWidth: 2,
+                    }}
                   />
                 </AreaChart>
               </ResponsiveContainer>
@@ -164,17 +167,11 @@ export function AnalyticsChartsSection({
           )}
         </SurfaceCard>
 
-        {/* Chart B: Subscription Revenue */}
         <SurfaceCard className="bg-surface">
-          <div className="mb-4 flex items-start justify-between gap-3">
-            <div>
-              <h3 className="text-sm font-semibold text-foreground">
-                Subscription Revenue
-              </h3>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                Verified BinRo revenue in INR (excludes pending &amp; rejected)
-              </p>
-            </div>
+          <div className="mb-4 flex items-center justify-between gap-3">
+            <h3 className="text-sm font-semibold text-foreground">
+              Subscription Revenue
+            </h3>
             <span className="font-mono text-xs text-muted-foreground tabular-nums">
               {formatINR(
                 mutableData.reduce((sum, item) => sum + item.revenue, 0),
@@ -183,7 +180,7 @@ export function AnalyticsChartsSection({
           </div>
 
           {mounted ? (
-            <div className="h-[240px] w-full">
+            <div className="h-[220px] w-full">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart
                   data={mutableData}
@@ -213,14 +210,14 @@ export function AnalyticsChartsSection({
                     cursor={{ fill: "#f7f8fa" }}
                     formatter={(value) => [
                       formatINR(Number(value)),
-                      "Verified revenue",
+                      "Net revenue",
                     ]}
                   />
                   <Bar
                     dataKey="revenue"
                     fill="#1d4ed8"
                     radius={[4, 4, 0, 0]}
-                    maxBarSize={38}
+                    maxBarSize={36}
                   />
                 </BarChart>
               </ResponsiveContainer>
@@ -231,37 +228,33 @@ export function AnalyticsChartsSection({
         </SurfaceCard>
       </div>
 
-      {/* Row 2: Subscription Distribution, Property Growth, Tenant Growth */}
+      {/* Row 2: Subscriptions, Properties, Tenants */}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {/* Chart C: Subscription Distribution */}
         <SurfaceCard className="bg-surface md:col-span-2 xl:col-span-1">
           <div className="mb-4">
             <h3 className="text-sm font-semibold text-foreground">
-              Subscription Distribution
+              Subscriptions
             </h3>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              Active, pending, expired, and cancelled plans
-            </p>
           </div>
 
           {mounted ? (
             <div className="flex flex-col items-center gap-5 sm:flex-row sm:items-center sm:justify-between xl:flex-col xl:gap-4">
-              <div className="relative h-[180px] w-[180px] shrink-0">
+              <div className="relative h-[170px] w-[170px] shrink-0">
                 <ResponsiveContainer width="100%" height="100%">
                   <PieChart>
                     <Pie
-                      data={[...DEMO_SUBSCRIPTION_DISTRIBUTION]}
+                      data={visibleDistribution}
                       dataKey="value"
                       nameKey="name"
                       cx="50%"
                       cy="50%"
-                      innerRadius={56}
-                      outerRadius={78}
+                      innerRadius={54}
+                      outerRadius={74}
                       paddingAngle={2}
                       stroke="#ffffff"
                       strokeWidth={2}
                     >
-                      {DEMO_SUBSCRIPTION_DISTRIBUTION.map((entry) => (
+                      {visibleDistribution.map((entry) => (
                         <Cell key={entry.name} fill={entry.color} />
                       ))}
                     </Pie>
@@ -278,17 +271,18 @@ export function AnalyticsChartsSection({
                   <span className="text-2xl font-semibold leading-none tracking-tight text-foreground tabular-nums">
                     {distributionTotal}
                   </span>
-                  <span className="mt-1 text-[11px] text-muted-foreground">
-                    Total plans
+                  <span className="mt-1 text-[11px] text-subtle-foreground">
+                    Total
                   </span>
                 </div>
               </div>
 
-              <ul className="w-full space-y-2.5 text-sm">
-                {DEMO_SUBSCRIPTION_DISTRIBUTION.map((item) => {
-                  const pct = Math.round(
-                    (item.value / distributionTotal) * 100,
-                  );
+              <ul className="w-full space-y-2 text-xs">
+                {subscriptionDistribution.map((item) => {
+                  const pct =
+                    distributionTotal > 0
+                      ? Math.round((item.value / distributionTotal) * 100)
+                      : 0;
                   return (
                     <li
                       key={item.name}
@@ -302,7 +296,7 @@ export function AnalyticsChartsSection({
                         />
                         <span>{item.name}</span>
                       </span>
-                      <span className="font-mono text-xs text-muted-foreground tabular-nums">
+                      <span className="font-mono text-muted-foreground tabular-nums">
                         {item.value} · {pct}%
                       </span>
                     </li>
@@ -315,17 +309,11 @@ export function AnalyticsChartsSection({
           )}
         </SurfaceCard>
 
-        {/* Chart D: Property Growth */}
         <SurfaceCard className="bg-surface">
-          <div className="mb-4 flex items-start justify-between gap-3">
-            <div>
-              <h3 className="text-sm font-semibold text-foreground">
-                Property Growth
-              </h3>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                PG properties registered each month
-              </p>
-            </div>
+          <div className="mb-4 flex items-center justify-between gap-3">
+            <h3 className="text-sm font-semibold text-foreground">
+              Property Growth
+            </h3>
             <span className="font-mono text-xs text-muted-foreground tabular-nums">
               {formatCount(
                 mutableData.reduce((sum, item) => sum + item.properties, 0),
@@ -364,7 +352,7 @@ export function AnalyticsChartsSection({
                     cursor={{ fill: "#f7f8fa" }}
                     formatter={(value) => [
                       `${Number(value)} properties`,
-                      "Registered",
+                      "Added",
                     ]}
                   />
                   <Bar
@@ -381,17 +369,11 @@ export function AnalyticsChartsSection({
           )}
         </SurfaceCard>
 
-        {/* Chart E: Tenant Growth */}
         <SurfaceCard className="bg-surface">
-          <div className="mb-4 flex items-start justify-between gap-3">
-            <div>
-              <h3 className="text-sm font-semibold text-foreground">
-                Tenant Growth
-              </h3>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                Tenants added across all properties
-              </p>
-            </div>
+          <div className="mb-4 flex items-center justify-between gap-3">
+            <h3 className="text-sm font-semibold text-foreground">
+              Tenant Growth
+            </h3>
             <span className="font-mono text-xs text-muted-foreground tabular-nums">
               {formatCount(
                 mutableData.reduce((sum, item) => sum + item.tenants, 0),
@@ -419,6 +401,7 @@ export function AnalyticsChartsSection({
                     tickLine={false}
                   />
                   <YAxis
+                    allowDecimals={false}
                     tick={AXIS_TICK_STYLE}
                     axisLine={false}
                     tickLine={false}
@@ -436,8 +419,18 @@ export function AnalyticsChartsSection({
                     dataKey="tenants"
                     stroke="#1e40af"
                     strokeWidth={2}
-                    dot={{ r: 3, fill: "#ffffff", stroke: "#1e40af", strokeWidth: 2 }}
-                    activeDot={{ r: 5, fill: "#1e40af", stroke: "#ffffff", strokeWidth: 2 }}
+                    dot={{
+                      r: 3,
+                      fill: "#ffffff",
+                      stroke: "#1e40af",
+                      strokeWidth: 2,
+                    }}
+                    activeDot={{
+                      r: 4,
+                      fill: "#1e40af",
+                      stroke: "#ffffff",
+                      strokeWidth: 2,
+                    }}
                   />
                 </LineChart>
               </ResponsiveContainer>

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import {
   ArrowLeft,
   BedDouble,
@@ -10,10 +10,12 @@ import {
   Pencil,
   Plus,
   Sparkles,
+  Trash2,
 } from "lucide-react";
 import {
   Breadcrumbs,
   Button,
+  ConfirmDialog,
   EmptyState,
   PageContainer,
   StatusTag,
@@ -28,6 +30,7 @@ import {
   formatShortDate,
   getRoomCapacity,
 } from "@/lib";
+import { AccessDeniedView } from "@/components/shared";
 import { useCustomers } from "@/components/customers";
 import type { RoomStatus } from "@/types";
 import { BedDetailsDrawer } from "./BedDetailsDrawer";
@@ -36,12 +39,14 @@ import { RoomFormModal } from "./RoomFormModal";
 
 export function RoomDetailView() {
   const params = useParams<{ roomId: string }>();
+  const router = useRouter();
   const roomId = decodeURIComponent(params.roomId ?? "");
 
   const {
     customers,
     propertyRecords,
     floors,
+    tenants,
     getRoomById,
     getFloorById,
     getPropertyById,
@@ -49,13 +54,26 @@ export function RoomDetailView() {
     getBedsByRoomId,
     updateRoom,
     changeRoomStatus,
+    deleteEmptyRoom,
     addBed,
     generateBedsForRoom,
+    canDo,
   } = useCustomers();
+
+  const canView = canDo("rooms-beds", "view");
+  const canCreate = canDo("rooms-beds", "create");
+  const canEdit = canDo("rooms-beds", "edit");
+  const canChangeStatus = canDo("rooms-beds", "suspend_activate");
 
   const [editRoomOpen, setEditRoomOpen] = useState(false);
   const [addBedOpen, setAddBedOpen] = useState(false);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [activeBedId, setActiveBedId] = useState<string | null>(null);
+
+  if (!canView) {
+    return <AccessDeniedView moduleKey="rooms-beds" />;
+  }
 
   const room = getRoomById(roomId);
 
@@ -65,6 +83,7 @@ export function RoomDetailView() {
         <Breadcrumbs
           items={[
             { label: "Overview", href: "/" },
+            { label: "Properties", href: "/properties" },
             { label: "Rooms & Beds", href: "/rooms-beds" },
             { label: "Not Found" },
           ]}
@@ -73,7 +92,7 @@ export function RoomDetailView() {
           <EmptyState
             icon={DoorOpen}
             title="Room record not found"
-            description={`No demo room matches ID "${roomId}". Newly added rooms are stored in temporary in-memory state and reset on reload.`}
+            description={`No room record matches ID "${roomId}".`}
             action={
               <Link
                 href="/rooms-beds"
@@ -102,20 +121,60 @@ export function RoomDetailView() {
     (b) => b.status === "maintenance",
   ).length;
 
+  const hasTenantHistory = tenants.some(
+    (t) =>
+      t.accommodation.roomId === room.id ||
+      t.history.some(
+        (h) =>
+          h.propertyId === room.propertyId &&
+          h.roomNumber.toLowerCase() === room.roomNumber.toLowerCase(),
+      ),
+  );
+  const canDeleteRoom = canEdit && roomBeds.length === 0 && !hasTenantHistory;
+
+  const handleRoomStatusChange = (target: RoomStatus) => {
+    setActionError(null);
+    const res = changeRoomStatus(room.id, target);
+    if (!res.ok) {
+      setActionError(res.error ?? "Unable to update room status.");
+    }
+  };
+
+  const handleDeleteRoom = () => {
+    setActionError(null);
+    const res = deleteEmptyRoom(room.id);
+    if (!res.ok) {
+      setActionError(res.error ?? "Unable to delete room.");
+      return;
+    }
+    router.push(
+      property ? `/rooms-beds?property=${encodeURIComponent(property.id)}` : "/rooms-beds",
+    );
+  };
+
   return (
     <PageContainer className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Breadcrumbs
           items={[
             { label: "Overview", href: "/" },
-            { label: "Rooms & Beds", href: "/rooms-beds" },
+            { label: "Properties", href: "/properties" },
+            ...(property
+              ? [{ label: property.name, href: `/properties/${property.id}` }]
+              : []),
+            {
+              label: "Rooms & Beds",
+              href: property
+                ? `/rooms-beds?property=${encodeURIComponent(property.id)}`
+                : "/rooms-beds",
+            },
             { label: `Room ${room.roomNumber}` },
           ]}
         />
         <Link
           href={
             property
-              ? `/rooms-beds?property=${property.id}`
+              ? `/rooms-beds?property=${encodeURIComponent(property.id)}`
               : "/rooms-beds"
           }
           className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
@@ -124,6 +183,15 @@ export function RoomDetailView() {
           Back to Rooms &amp; Beds
         </Link>
       </div>
+
+      {actionError ? (
+        <div
+          role="alert"
+          className="rounded-lg border border-error-border bg-error-subtle px-4 py-3 text-xs font-medium text-error"
+        >
+          {actionError}
+        </div>
+      ) : null}
 
       {/* Room Profile Card */}
       <SurfaceCard className="bg-surface p-5 sm:p-6">
@@ -180,27 +248,53 @@ export function RoomDetailView() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setEditRoomOpen(true)}
-            >
-              <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-              Edit Room
-            </Button>
-            {(["active", "maintenance", "inactive"] as RoomStatus[]).map(
-              (target) =>
-                room.status !== target ? (
-                  <Button
-                    key={target}
-                    variant="outline"
-                    size="sm"
-                    onClick={() => changeRoomStatus(room.id, target)}
-                  >
-                    Mark {ROOM_STATUS_LABELS[target]}
-                  </Button>
-                ) : null,
-            )}
+            {canEdit ? (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setActionError(null);
+                  setEditRoomOpen(true);
+                }}
+              >
+                <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                Edit Room
+              </Button>
+            ) : null}
+            {canChangeStatus
+              ? (["active", "maintenance", "inactive"] as RoomStatus[]).map(
+                  (target) =>
+                    room.status !== target ? (
+                      <Button
+                        key={target}
+                        variant="outline"
+                        size="sm"
+                        onClick={() => handleRoomStatusChange(target)}
+                      >
+                        Mark {ROOM_STATUS_LABELS[target]}
+                      </Button>
+                    ) : null,
+                )
+              : null}
+            {canEdit ? (
+              <Button
+                variant="danger"
+                size="sm"
+                disabled={!canDeleteRoom}
+                onClick={() => {
+                  setActionError(null);
+                  setConfirmDeleteOpen(true);
+                }}
+                title={
+                  canDeleteRoom
+                    ? "Delete this empty room"
+                    : "Only rooms with zero beds and no occupancy history can be deleted"
+                }
+              >
+                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                Delete Room
+              </Button>
+            ) : null}
           </div>
         </div>
       </SurfaceCard>
@@ -239,27 +333,36 @@ export function RoomDetailView() {
                 : `Room is at full configured capacity (${capacity.maxBeds} beds).`}
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {capacity.remainingSlots > 0 ? (
+          {canCreate ? (
+            <div className="flex flex-wrap items-center gap-2">
+              {capacity.remainingSlots > 0 ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setActionError(null);
+                    const res = generateBedsForRoom(room.id);
+                    if (!res.ok) setActionError(res.error ?? "Unable to generate beds.");
+                  }}
+                >
+                  <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                  Generate {capacity.remainingSlots} Bed(s)
+                </Button>
+              ) : null}
               <Button
-                variant="outline"
+                variant="primary"
                 size="sm"
-                onClick={() => generateBedsForRoom(room.id)}
+                disabled={capacity.remainingSlots <= 0}
+                onClick={() => {
+                  setActionError(null);
+                  setAddBedOpen(true);
+                }}
               >
-                <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                Generate {capacity.remainingSlots} Bed(s)
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                Add Bed
               </Button>
-            ) : null}
-            <Button
-              variant="primary"
-              size="sm"
-              disabled={capacity.remainingSlots <= 0}
-              onClick={() => setAddBedOpen(true)}
-            >
-              <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-              Add Bed
-            </Button>
-          </div>
+            </div>
+          ) : null}
         </div>
 
         {roomBeds.length === 0 ? (
@@ -331,24 +434,40 @@ export function RoomDetailView() {
         )}
       </SurfaceCard>
 
-      <RoomFormModal
-        open={editRoomOpen}
-        mode="edit"
-        customers={customers}
-        properties={propertyRecords}
-        floors={floors}
-        initialRoom={room}
-        onClose={() => setEditRoomOpen(false)}
-        onSubmit={(input) => updateRoom(room.id, input)}
-      />
+      {canEdit ? (
+        <RoomFormModal
+          open={editRoomOpen}
+          mode="edit"
+          customers={customers}
+          properties={propertyRecords}
+          floors={floors}
+          initialRoom={room}
+          onClose={() => setEditRoomOpen(false)}
+          onSubmit={(input) => updateRoom(room.id, input)}
+        />
+      ) : null}
 
-      <BedFormModal
-        open={addBedOpen}
-        mode="create"
-        roomNumber={room.roomNumber}
-        onClose={() => setAddBedOpen(false)}
-        onSubmit={(input) => addBed(room.id, input)}
-      />
+      {canCreate ? (
+        <BedFormModal
+          open={addBedOpen}
+          mode="create"
+          roomNumber={room.roomNumber}
+          onClose={() => setAddBedOpen(false)}
+          onSubmit={(input) => addBed(room.id, input)}
+        />
+      ) : null}
+
+      {canEdit ? (
+        <ConfirmDialog
+          open={confirmDeleteOpen}
+          title={`Delete empty Room ${room.roomNumber}?`}
+          description="This room contains zero beds and has no tenancy history. Deleting it will remove the room and update property counts immediately."
+          confirmLabel="Delete Room"
+          confirmVariant="danger"
+          onConfirm={handleDeleteRoom}
+          onClose={() => setConfirmDeleteOpen(false)}
+        />
+      ) : null}
 
       <BedDetailsDrawer
         bedId={activeBedId}

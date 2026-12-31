@@ -11,7 +11,6 @@ import {
   MessageSquare,
   Paperclip,
   Send,
-  UserCheck,
 } from "lucide-react";
 import type { TicketCategory, TicketPriority, TicketStatus } from "@/types";
 import {
@@ -46,8 +45,8 @@ const EVENT_LABELS: Record<string, string> = {
   status_changed: "Status Updated",
   assigned: "Admin Assigned",
   reassigned: "Admin Reassigned",
-  customer_reply: "Customer Reply (Demo)",
-  admin_reply: "Admin Reply (Demo)",
+  customer_reply: "Customer Reply",
+  admin_reply: "Reply",
   internal_note: "Internal Note",
   resolved: "Resolved",
   reopened: "Reopened",
@@ -63,15 +62,11 @@ export function TicketDetailView() {
     getCustomerById,
     getPropertyById,
     getActivityLogsByTicketId,
-    supportAdmins,
-    canDo,
     addTicketMessage,
-    assignTicket,
     changeTicketStatus,
     changeTicketPriority,
     changeTicketCategory,
   } = useCustomers();
-  const canAssignTicket = canDo("support", "assign");
 
   const ticket = getTicketById(ticketId);
 
@@ -82,10 +77,6 @@ export function TicketDetailView() {
   const [attachmentName, setAttachmentName] = useState("");
   const [composerError, setComposerError] = useState<string | null>(null);
 
-  const [pendingAssigneeId, setPendingAssigneeId] = useState<string | null>(
-    null,
-  );
-  const [assignNote, setAssignNote] = useState("");
   const [selectedStatusConfirm, setSelectedStatusConfirm] =
     useState<TicketStatus | null>(null);
 
@@ -103,7 +94,7 @@ export function TicketDetailView() {
           <EmptyState
             icon={LifeBuoy}
             title="Support ticket not found"
-            description={`No demo ticket matches ID "${ticketId}". Stage 11 stores ticket mutations in temporary in-memory state.`}
+            description={`No ticket matches ID "${ticketId}".`}
             action={
               <Link
                 href="/support"
@@ -124,16 +115,8 @@ export function TicketDetailView() {
     ? getPropertyById(ticket.propertyId)
     : undefined;
   const ticketAuditLogs = getActivityLogsByTicketId(ticket.id);
-  const adminMap = new Map(supportAdmins.map((a) => [a.id, a]));
-  const assignedAdmin = ticket.assignedAdminId
-    ? adminMap.get(ticket.assignedAdminId)
-    : undefined;
 
   const allowedTransitions = ALLOWED_TICKET_TRANSITIONS[ticket.status];
-  const currentAssigneeSelection =
-    pendingAssigneeId !== null
-      ? pendingAssigneeId
-      : (ticket.assignedAdminId ?? "");
 
   const handleSendMessage = (event: React.FormEvent) => {
     event.preventDefault();
@@ -157,14 +140,6 @@ export function TicketDetailView() {
 
     setMessageText("");
     setAttachmentName("");
-  };
-
-  const handleApplyAssignment = () => {
-    const nextAdminId = currentAssigneeSelection || null;
-    if (nextAdminId === ticket.assignedAdminId) return;
-    assignTicket(ticket.id, nextAdminId, assignNote);
-    setPendingAssigneeId(null);
-    setAssignNote("");
   };
 
   const getTransitionLabel = (nextStatus: TicketStatus) => {
@@ -366,7 +341,7 @@ export function TicketDetailView() {
                 <span className="text-[11px] text-muted-foreground">
                   {composerMode === "internal_note"
                     ? "Visible only to internal admins."
-                    : "Simulated demo reply — no email/WhatsApp sent."}
+                    : "Saved to ticket thread."}
                 </span>
               </div>
 
@@ -537,100 +512,6 @@ export function TicketDetailView() {
               }
               options={TICKET_CATEGORY_OPTIONS}
             />
-          </SurfaceCard>
-
-          {/* Assignment & History */}
-          <SurfaceCard className="space-y-3 bg-surface">
-            <div className="flex items-center gap-2">
-              <UserCheck
-                className="h-4 w-4 text-subtle-foreground"
-                aria-hidden="true"
-              />
-              <h2 className="text-sm font-semibold text-foreground">
-                Assignment
-              </h2>
-            </div>
-
-            <p className="text-xs text-muted-foreground">
-              Currently:{" "}
-              {assignedAdmin ? (
-                <strong className="text-foreground">
-                  {assignedAdmin.name} ({assignedAdmin.role})
-                </strong>
-              ) : (
-                <span className="italic text-subtle-foreground">Unassigned</span>
-              )}
-            </p>
-
-            <Select
-              label="Assign / Reassign Admin"
-              value={currentAssigneeSelection}
-              disabled={!canAssignTicket}
-              helperText={
-                !canAssignTicket
-                  ? "Your active role does not have permission to assign tickets."
-                  : undefined
-              }
-              onChange={(e) => setPendingAssigneeId(e.target.value)}
-              options={[
-                { value: "", label: "Unassigned" },
-                ...supportAdmins.map((a) => ({
-                  value: a.id,
-                  label: `${a.name} (${a.role})`,
-                })),
-              ]}
-            />
-
-            <Input
-              label="Assignment Note (Optional)"
-              placeholder="Reason for assignment..."
-              value={assignNote}
-              disabled={!canAssignTicket}
-              onChange={(e) => setAssignNote(e.target.value)}
-            />
-
-            <Button
-              variant="outline"
-              size="sm"
-              className="w-full"
-              disabled={
-                !canAssignTicket ||
-                (currentAssigneeSelection || null) === ticket.assignedAdminId
-              }
-              onClick={handleApplyAssignment}
-            >
-              {ticket.assignedAdminId ? "Reassign Ticket" : "Assign Ticket"}
-            </Button>
-
-            {ticket.assignmentHistory.length > 0 ? (
-              <div className="space-y-2 border-t border-border pt-3">
-                <p className="text-[11px] font-medium text-muted-foreground">
-                  Assignment History ({ticket.assignmentHistory.length})
-                </p>
-                <ul className="space-y-2 text-[11px]">
-                  {[...ticket.assignmentHistory].reverse().map((entry) => {
-                    const toName = entry.toAdminId
-                      ? adminMap.get(entry.toAdminId)?.name ?? entry.toAdminId
-                      : "Unassigned";
-                    return (
-                      <li
-                        key={entry.id}
-                        className="rounded-md border border-border px-2.5 py-2 text-muted-foreground"
-                      >
-                        <p className="font-medium text-foreground">
-                          → {toName}
-                        </p>
-                        <p>{entry.note}</p>
-                        <p className="mt-0.5 font-mono text-[10px] text-subtle-foreground">
-                          {entry.assignedBy} ·{" "}
-                          {formatTicketDateTime(entry.timestamp)}
-                        </p>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
-            ) : null}
           </SurfaceCard>
 
           {/* Customer & Property Context */}

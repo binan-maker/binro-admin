@@ -105,7 +105,7 @@ function TenantFormBody({
   );
   const [address, setAddress] = useState(initialTenant?.contact.address ?? "");
   const [idType, setIdType] = useState(
-    initialTenant?.idType ?? "Government ID (demo)",
+    initialTenant?.idType ?? "Government ID",
   );
   const [idReference, setIdReference] = useState(
     initialTenant?.idReference ?? "",
@@ -425,7 +425,7 @@ function TenantFormBody({
             onChange={(e) => setEmergencyContactPhone(e.target.value)}
           />
           <Input
-            label="ID Type (Demo)"
+            label="ID Type"
             placeholder="Reference label only"
             value={idType}
             onChange={(e) => setIdType(e.target.value)}

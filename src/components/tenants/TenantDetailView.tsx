@@ -78,7 +78,7 @@ export function TenantDetailView() {
           <EmptyState
             icon={Users}
             title="Tenant record not found"
-            description={`No demo tenant matches ID "${tenantId}". Because this stage uses temporary in-memory state, newly created or imported tenants reset on full page reload.`}
+            description={`No tenant matches ID "${tenantId}".`}
             action={
               <Link
                 href="/tenants"

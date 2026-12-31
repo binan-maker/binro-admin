@@ -3,7 +3,7 @@ import { BulkImportWizard } from "@/components/tenants";
 
 export const metadata: Metadata = {
   title: "Bulk Tenant Import",
-  description: "Guided Excel and CSV tenant onboarding with validation and reporting.",
+  description: "Excel and CSV tenant import with validation and reporting.",
 };
 
 export default function TenantBulkImportPage() {

@@ -28,7 +28,6 @@ export function SubscriptionsListView() {
       <SectionHeading
         as="h1"
         title="Subscriptions"
-        description="Manage BinRo customer subscriptions and review linked payment balances."
         action={
           <Link
             href="/payments"
@@ -42,9 +41,8 @@ export function SubscriptionsListView() {
       <SurfaceCard className="flex items-start gap-2.5 bg-surface px-4 py-3 text-xs text-muted-foreground">
         <Info className="mt-0.5 h-4 w-4 shrink-0 text-brand" aria-hidden="true" />
         <span>
-          Minimal shared subscription bridge connected to Stage 10 Payments &amp;
-          Revenue. Activating, expiring, or cancelling a subscription is always
-          an explicit manual action here — verifying a payment never alters
+          Activating, expiring, or cancelling a subscription is always an
+          explicit manual action here — verifying a payment never alters
           subscription status automatically.
         </span>
       </SurfaceCard>

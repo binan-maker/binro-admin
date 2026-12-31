@@ -39,11 +39,8 @@ function CreateTicketModalBody({
   const {
     customers,
     propertyRecords,
-    supportAdmins,
     createSupportTicket,
-    canDo,
   } = useCustomers();
-  const canAssignTicket = canDo("support", "assign");
 
   const [customerId, setCustomerId] = useState(defaultCustomerId);
   const [propertyId, setPropertyId] = useState("");
@@ -51,7 +48,6 @@ function CreateTicketModalBody({
   const [description, setDescription] = useState("");
   const [category, setCategory] = useState<TicketCategory>("technical_issue");
   const [priority, setPriority] = useState<TicketPriority>("medium");
-  const [assignedAdminId, setAssignedAdminId] = useState("");
   const [initialInternalNote, setInitialInternalNote] = useState("");
   const [error, setError] = useState<string | null>(null);
 
@@ -97,7 +93,7 @@ function CreateTicketModalBody({
       description,
       category,
       priority,
-      assignedAdminId: assignedAdminId || null,
+      assignedAdminId: null,
       initialInternalNote: initialInternalNote || undefined,
     });
 
@@ -215,7 +211,7 @@ function CreateTicketModalBody({
             />
           </div>
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Select
               label="Category"
               value={category}
@@ -227,24 +223,6 @@ function CreateTicketModalBody({
               value={priority}
               onChange={(e) => setPriority(e.target.value as TicketPriority)}
               options={TICKET_PRIORITY_OPTIONS}
-            />
-            <Select
-              label="Assign Admin (Optional)"
-              value={assignedAdminId}
-              disabled={!canAssignTicket}
-              helperText={
-                !canAssignTicket
-                  ? "Your current role cannot assign tickets."
-                  : undefined
-              }
-              onChange={(e) => setAssignedAdminId(e.target.value)}
-              options={[
-                { value: "", label: "Unassigned" },
-                ...supportAdmins.map((a) => ({
-                  value: a.id,
-                  label: `${a.name} (${a.role})`,
-                })),
-              ]}
             />
           </div>
 

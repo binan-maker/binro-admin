@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { Button, Input, Select } from "@/components/ui";
-import { BED_STATUS_OPTIONS } from "@/lib";
+import { BED_MANUAL_STATUS_OPTIONS } from "@/lib";
 import type { Bed, BedFormInput, BedStatus } from "@/types";
 
 interface BedFormModalProps {
@@ -22,6 +22,7 @@ function BedFormBody({
   onClose,
   onSubmit,
 }: Omit<BedFormModalProps, "open">) {
+  const isExistingOccupied = mode === "edit" && initialBed?.status === "occupied";
   const [label, setLabel] = useState(initialBed?.label ?? `${roomNumber}-`);
   const [status, setStatus] = useState<BedStatus>(
     initialBed?.status ?? "available",
@@ -69,9 +70,21 @@ function BedFormBody({
       <Select
         label="Bed Status"
         value={status}
-        onChange={(e) => setStatus(e.target.value as BedStatus)}
-        options={BED_STATUS_OPTIONS}
-        helperText="Reserved beds are strictly excluded from Occupied totals."
+        disabled={isExistingOccupied}
+        onChange={(e) => {
+          setStatus(e.target.value as BedStatus);
+          setError(null);
+        }}
+        options={
+          isExistingOccupied
+            ? [{ value: "occupied", label: "Occupied (Managed via Tenant)" }]
+            : BED_MANUAL_STATUS_OPTIONS
+        }
+        helperText={
+          isExistingOccupied
+            ? "Occupied beds cannot be released here. Transfer or move out the assigned tenant first to preserve tenancy history."
+            : "Only a valid tenant assignment can mark a bed as Occupied. Reserved beds are excluded from Occupied totals."
+        }
       />
 
       <div className="space-y-1.5">

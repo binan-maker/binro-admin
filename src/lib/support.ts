@@ -65,7 +65,7 @@ export const TICKET_CATEGORY_LABELS: Record<TicketCategory, string> = {
   property_rooms: "Property & Rooms",
   finance_payments: "Finance & Payments",
   subscription_billing: "Subscription & Billing",
-  onboarding_assistance: "Onboarding Assistance",
+  onboarding_assistance: "Setup Assistance",
   feature_request: "Feature Request",
   bug_report: "Bug Report",
   other: "Other",

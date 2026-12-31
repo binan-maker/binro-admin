@@ -5,18 +5,18 @@
   --background: #ffffff;
   --foreground: #111827;
   --surface: #ffffff;
-  --surface-muted: #f7f8fa;
-  --surface-hover: #f1f4f8;
-  --border: #e5e7eb;
-  --border-strong: #d1d5db;
-  --muted-foreground: #525c6b;
-  --subtle-foreground: #6b7280;
+  --surface-muted: #f6f7f9;
+  --surface-hover: #f0f2f5;
+  --border: #e8eaee;
+  --border-strong: #d4d8df;
+  --muted-foreground: #556070;
+  --subtle-foreground: #6e7787;
 
   /* BinRo Brand Blue */
   --brand: #1d4ed8;
   --brand-hover: #1e40af;
   --brand-foreground: #ffffff;
-  --brand-subtle: #eff5ff;
+  --brand-subtle: #f0f5ff;
   --brand-border: #d5e3fc;
 
   /* Restrained Semantic Status Colors */
@@ -33,11 +33,11 @@
   --error-border: #f3cfcf;
 
   /* Layout & Subtle Elevation */
-  --sidebar-width: 252px;
+  --sidebar-width: 244px;
   --sidebar-collapsed-width: 68px;
-  --topbar-height: 60px;
-  --shadow-subtle: 0 1px 2px rgba(17, 24, 39, 0.03);
-  --shadow-popover: 0 10px 28px rgba(17, 24, 39, 0.08), 0 2px 6px rgba(17, 24, 39, 0.04);
+  --topbar-height: 58px;
+  --shadow-subtle: 0 1px 2px rgba(17, 24, 39, 0.02);
+  --shadow-popover: 0 12px 32px rgba(17, 24, 39, 0.08), 0 2px 8px rgba(17, 24, 39, 0.03);
 }
 
 @theme inline {

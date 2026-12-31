@@ -87,7 +87,7 @@ export function PaymentDetailView() {
           <EmptyState
             icon={Receipt}
             title="Payment record not found"
-            description={`No demo payment matches ID "${paymentId}". Remember Stage 10 uses in-memory demo data that resets on reload.`}
+            description={`No payment matches ID "${paymentId}".`}
             action={
               <Link
                 href="/payments"

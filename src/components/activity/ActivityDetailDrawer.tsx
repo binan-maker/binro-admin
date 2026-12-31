@@ -5,7 +5,6 @@ import Link from "next/link";
 import {
   ArrowRight,
   IndianRupee,
-  Info,
   ShieldAlert,
   UserCheck,
   X,
@@ -121,12 +120,7 @@ export function ActivityDetailDrawer({
               <dt className="text-subtle-foreground">Performed By</dt>
               <dd className="mt-1 flex items-center gap-1.5 font-medium text-foreground">
                 <UserCheck className="h-3.5 w-3.5 text-brand" aria-hidden="true" />
-                <Link
-                  href={`/admin-users/${entry.actorAdminId}`}
-                  className="hover:text-brand hover:underline"
-                >
-                  {entry.actorName}
-                </Link>
+                <span>{entry.actorName}</span>
               </dd>
             </div>
             <div>
@@ -237,18 +231,6 @@ export function ActivityDetailDrawer({
             </div>
           ) : null}
 
-          {/* Read-only / Demo Disclosure */}
-          <div className="flex items-start gap-2.5 rounded-xl border border-border bg-surface-muted/50 px-3.5 py-3 text-xs text-muted-foreground">
-            <Info
-              className="mt-0.5 h-4 w-4 shrink-0 text-brand"
-              aria-hidden="true"
-            />
-            <span>
-              Historical activity entries are read-only and cannot be edited or
-              deleted in BinRo Admin. This is a frontend demo log — not a
-              tamper-proof production security audit record.
-            </span>
-          </div>
         </div>
       </aside>
     </div>

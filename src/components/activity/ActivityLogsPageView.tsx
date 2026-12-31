@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { Download, Info, LayoutList, ListFilter, X } from "lucide-react";
+import { Download, LayoutList, ListFilter, X } from "lucide-react";
 import type {
   ActivityActionType,
   ActivityCategory,
@@ -13,7 +13,7 @@ import type {
   SortDirection,
 } from "@/types";
 import { useCustomers } from "@/components/customers";
-import { Button, PageContainer, StatusTag } from "@/components/ui";
+import { Button, PageContainer } from "@/components/ui";
 import { useMounted } from "@/hooks";
 import {
   DEMO_REFERENCE_DATE,
@@ -151,18 +151,10 @@ export function ActivityLogsPageView() {
     <PageContainer className="space-y-6 bg-background">
       {/* Page Header */}
       <header className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-        <div className="space-y-1.5">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-              Activity Logs &amp; Audit History
-            </h1>
-            <StatusTag variant="neutral">Frontend Demo History</StatusTag>
-          </div>
-          <p className="max-w-2xl text-sm text-muted-foreground">
-            Centralized read-only history of administrative actions across
-            customers, properties, rooms &amp; beds, tenants, onboarding,
-            subscriptions, payments, support, and role permissions.
-          </p>
+        <div className="space-y-1">
+          <h1 className="text-2xl font-semibold tracking-tight text-foreground">
+            Activity Logs
+          </h1>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -219,21 +211,6 @@ export function ActivityLogsPageView() {
           </Button>
         </div>
       </header>
-
-      {/* Honest Frontend Demo Disclosure */}
-      <div className="flex items-start gap-2.5 rounded-xl border border-border bg-surface-muted/60 px-4 py-3 text-xs text-muted-foreground">
-        <Info
-          className="mt-0.5 h-4 w-4 shrink-0 text-brand"
-          aria-hidden="true"
-        />
-        <span>
-          All records shown here are frontend demonstration logs stored in
-          in-memory state and cannot be edited or deleted. They are{" "}
-          <strong className="text-foreground">not</strong> tamper-proof
-          security audit logs; production-grade append-only audit tracking will
-          be built with the shared Supabase backend.
-        </span>
-      </div>
 
       {/* 6 Summary Cards */}
       <ActivitySummaryCards summary={summary} />

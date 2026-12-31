@@ -1,5 +1,6 @@
 import type { StatusTagVariant } from "@/components/ui";
 import type {
+  Bed,
   Property,
   PropertyAddress,
   PropertyFormInput,
@@ -42,12 +43,21 @@ export const PROPERTY_STATUS_OPTIONS = (
   label: PROPERTY_STATUS_LABELS[value],
 }));
 
-export function getAvailableBeds(property: Pick<Property, "totalBeds" | "occupiedBeds">): number {
-  return Math.max(0, property.totalBeds - property.occupiedBeds);
+export function getAvailableBeds(
+  property: Pick<Property, "id" | "availableBeds">,
+  beds?: readonly Bed[],
+): number {
+  if (beds) {
+    return beds.filter(
+      (bed) => bed.propertyId === property.id && bed.status === "available",
+    ).length;
+  }
+  return Math.max(0, property.availableBeds ?? 0);
 }
 
 export function computePropertySummary(
   properties: readonly Property[],
+  beds?: readonly Bed[],
 ): PropertySummary {
   return properties.reduce<PropertySummary>(
     (acc, prop) => ({
@@ -58,7 +68,7 @@ export function computePropertySummary(
       totalRooms: acc.totalRooms + prop.roomCount,
       totalBeds: acc.totalBeds + prop.totalBeds,
       occupiedBeds: acc.occupiedBeds + prop.occupiedBeds,
-      availableBeds: acc.availableBeds + getAvailableBeds(prop),
+      availableBeds: acc.availableBeds + getAvailableBeds(prop, beds),
     }),
     {
       totalProperties: 0,
@@ -70,6 +80,24 @@ export function computePropertySummary(
       availableBeds: 0,
     },
   );
+}
+
+const DEFAULT_FLOOR_NAMES = [
+  "Ground Floor",
+  "First Floor",
+  "Second Floor",
+  "Third Floor",
+  "Fourth Floor",
+  "Fifth Floor",
+  "Sixth Floor",
+  "Seventh Floor",
+  "Eighth Floor",
+  "Ninth Floor",
+  "Tenth Floor",
+] as const;
+
+export function getFloorDisplayName(floorNumber: number): string {
+  return DEFAULT_FLOOR_NAMES[floorNumber] ?? `Floor ${floorNumber}`;
 }
 
 export function findDuplicateProperty(

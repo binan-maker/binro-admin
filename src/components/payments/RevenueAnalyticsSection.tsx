@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   Area,
   AreaChart,
@@ -16,17 +16,21 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import type { RevenueRangeKey } from "@/types";
-import { Select, Skeleton, StatusTag, SurfaceCard } from "@/components/ui";
+import type { PaymentMethod } from "@/types";
+import {
+  DateRangePicker,
+  Skeleton,
+  SurfaceCard,
+  type CustomDateRangeValue,
+} from "@/components/ui";
 import { useCustomers } from "@/components/customers";
 import { useMounted } from "@/hooks";
 import {
-  DEMO_REFERENCE_DATE,
-  REVENUE_RANGE_OPTIONS,
-  computeRevenueAnalytics,
+  PAYMENT_METHOD_COLORS,
+  PAYMENT_METHOD_LABELS,
   formatINR,
   formatINRCompact,
-  getTodayIsoDate,
+  isReceivedRevenueStatus,
 } from "@/lib";
 
 const AXIS_TICK_STYLE = { fill: "#6b7280", fontSize: 11 };
@@ -34,12 +38,27 @@ const AXIS_TICK_STYLE = { fill: "#6b7280", fontSize: 11 };
 const TOOLTIP_STYLE = {
   backgroundColor: "#ffffff",
   border: "1px solid #e5e7eb",
-  borderRadius: "8px",
+  borderRadius: "10px",
   boxShadow: "0 10px 28px rgba(17, 24, 39, 0.08)",
   fontSize: "12px",
   color: "#111827",
   padding: "8px 12px",
 };
+
+const SHORT_MONTHS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+] as const;
 
 function ChartSkeleton() {
   return (
@@ -54,45 +73,126 @@ function ChartSkeleton() {
   );
 }
 
+function buildMonths(startIso: string, endIso: string) {
+  const [sy, sm] = startIso.split("-").map(Number);
+  const [ey, em] = endIso.split("-").map(Number);
+  if (!sy || !sm || !ey || !em) return [];
+  const buckets: { key: string; label: string }[] = [];
+  let y = sy;
+  let m = sm;
+  let guard = 0;
+  while ((y < ey || (y === ey && m <= em)) && guard < 36) {
+    buckets.push({
+      key: `${y}-${String(m).padStart(2, "0")}`,
+      label: `${SHORT_MONTHS[m - 1]} ${String(y).slice(2)}`,
+    });
+    m += 1;
+    if (m > 12) {
+      m = 1;
+      y += 1;
+    }
+    guard += 1;
+  }
+  return buckets;
+}
+
 export function RevenueAnalyticsSection() {
   const mounted = useMounted();
   const { paymentRecords, refundRecords } = useCustomers();
-  const [range, setRange] = useState<RevenueRangeKey>("6m");
+  const [dateRange, setDateRange] = useState<CustomDateRangeValue>({
+    startDate: "2026-07-01",
+    endDate: "2026-12-31",
+  });
 
-  const todayIso = mounted ? getTodayIsoDate() : DEMO_REFERENCE_DATE;
-  const analytics = computeRevenueAnalytics(
-    paymentRecords,
-    refundRecords,
-    range,
-    todayIso,
-  );
+  const analytics = useMemo(() => {
+    const inRange = (d: string) =>
+      d >= dateRange.startDate && d <= dateRange.endDate;
+
+    const paymentMap = new Map(paymentRecords.map((p) => [p.id, p]));
+    const verifiedPayments = paymentRecords.filter(
+      (p) =>
+        isReceivedRevenueStatus(p.status) &&
+        inRange(p.verifiedAt ?? p.paymentDate),
+    );
+    const pendingPayments = paymentRecords.filter(
+      (p) => p.status === "pending_verification" && inRange(p.paymentDate),
+    );
+    const rangedRefunds = refundRecords.filter((r) => inRange(r.refundDate));
+
+    const grossVerified = verifiedPayments.reduce((s, p) => s + p.amountInr, 0);
+    const totalRefunded = rangedRefunds.reduce((s, r) => s + r.amountInr, 0);
+    const pendingAmount = pendingPayments.reduce((s, p) => s + p.amountInr, 0);
+
+    const series = buildMonths(dateRange.startDate, dateRange.endDate).map(
+      ({ key, label }) => {
+        const gv = verifiedPayments
+          .filter((p) => (p.verifiedAt ?? p.paymentDate).startsWith(key))
+          .reduce((s, p) => s + p.amountInr, 0);
+        const pen = pendingPayments
+          .filter((p) => p.paymentDate.startsWith(key))
+          .reduce((s, p) => s + p.amountInr, 0);
+        const ref = rangedRefunds
+          .filter((r) => r.refundDate.startsWith(key))
+          .reduce((s, r) => s + r.amountInr, 0);
+        return {
+          label,
+          grossVerified: gv,
+          pending: pen,
+          refunded: ref,
+          netRevenue: Math.max(0, gv - ref),
+        };
+      },
+    );
+
+    const methods = (Object.keys(PAYMENT_METHOD_LABELS) as PaymentMethod[]).map(
+      (method) => {
+        const methodPayments = verifiedPayments.filter(
+          (p) => p.method === method,
+        );
+        const verifiedAmount = methodPayments.reduce(
+          (s, p) => s + p.amountInr,
+          0,
+        );
+        const refundedAmount = rangedRefunds
+          .filter((r) => paymentMap.get(r.paymentId)?.method === method)
+          .reduce((s, r) => s + r.amountInr, 0);
+        return {
+          method,
+          label: PAYMENT_METHOD_LABELS[method],
+          color: PAYMENT_METHOD_COLORS[method],
+          count: methodPayments.length,
+          verifiedAmount,
+          refundedAmount,
+          netAmount: Math.max(0, verifiedAmount - refundedAmount),
+        };
+      },
+    );
+
+    return {
+      grossVerified,
+      totalRefunded,
+      netRevenue: Math.max(0, grossVerified - totalRefunded),
+      pendingAmount,
+      series,
+      byMethod: methods,
+    };
+  }, [paymentRecords, refundRecords, dateRange]);
+
   const methodChartData = analytics.byMethod.filter((m) => m.netAmount > 0);
   const totalMethodNet = methodChartData.reduce((s, m) => s + m.netAmount, 0);
 
   return (
     <section aria-label="Revenue analytics" className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="space-y-0.5">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-sm font-semibold text-foreground">
-              Revenue Analytics
-            </h2>
-            <StatusTag>Verified only</StatusTag>
-          </div>
-          <p className="text-xs text-muted-foreground">
-            Net revenue = verified subscription payments minus recorded refunds.
-            Pending, rejected, and failed payments are excluded.
-          </p>
-        </div>
+        <h2 className="text-sm font-semibold text-foreground">
+          Revenue Analytics
+        </h2>
 
-        <div className="w-[164px]">
-          <Select
-            aria-label="Revenue analytics date range"
-            value={range}
-            onChange={(e) => setRange(e.target.value as RevenueRangeKey)}
-            options={REVENUE_RANGE_OPTIONS}
-          />
-        </div>
+        <DateRangePicker
+          value={dateRange}
+          onApply={setDateRange}
+          ariaLabel="Revenue analytics date range"
+        />
       </div>
 
       {/* Period Summary Strip */}

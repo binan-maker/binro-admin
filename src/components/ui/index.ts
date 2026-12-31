@@ -2,6 +2,8 @@ export { Breadcrumbs } from "./Breadcrumbs";
 export { Button } from "./Button";
 export type { ButtonProps, ButtonSize, ButtonVariant } from "./Button";
 export { ConfirmDialog } from "./ConfirmDialog";
+export { DateRangePicker, formatDateRangeLabel } from "./DateRangePicker";
+export type { CustomDateRangeValue } from "./DateRangePicker";
 export { EmptyState } from "./EmptyState";
 export { Input } from "./Input";
 export type { InputProps } from "./Input";

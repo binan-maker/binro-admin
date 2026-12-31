@@ -495,12 +495,12 @@ export const DEMO_ATTENTION_ITEMS: readonly AttentionItem[] = [
   },
   {
     id: "att-2",
-    title: "Customers with incomplete onboarding",
-    description: "Registered owners who have not finished property or room setup.",
+    title: "Customers with incomplete setup",
+    description: "Self-registered owners who still have incomplete property, room, bed, or tenant setup.",
     countLabel: "4 customers",
-    statusLabel: "In progress",
-    variant: "brand",
-    href: "/onboarding",
+    statusLabel: "Needs setup",
+    variant: "warning",
+    href: "/customers?setup=incomplete",
   },
   {
     id: "att-3",

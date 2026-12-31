@@ -17,13 +17,44 @@ export function TopBar({ onOpenMobileMenu, onOpenSearch }: TopBarProps) {
   const pathname = usePathname();
   const activeItem = getNavItemByPath(pathname);
 
-  const breadcrumbs: BreadcrumbItem[] =
-    pathname === "/" || !activeItem
-      ? [{ label: "Overview" }]
-      : [
-          { label: getSectionTitle(activeItem.section) },
-          { label: activeItem.label },
-        ];
+  const SEGMENT_LABELS: Record<string, string> = {
+    new: "New",
+    import: "Bulk Import",
+    workspace: "Workspace",
+  };
+
+  let breadcrumbs: BreadcrumbItem[];
+  if (pathname === "/" || !activeItem) {
+    breadcrumbs = [{ label: "Overview" }];
+  } else {
+    const rest = pathname
+      .slice(activeItem.href.length)
+      .split("/")
+      .filter(Boolean);
+
+    if (rest.length === 0) {
+      breadcrumbs = [
+        { label: getSectionTitle(activeItem.section) },
+        { label: activeItem.label },
+      ];
+    } else {
+      breadcrumbs = [
+        { label: getSectionTitle(activeItem.section) },
+        { label: activeItem.label, href: activeItem.href },
+        ...rest.map((segment, index) => {
+          const decoded = decodeURIComponent(segment);
+          const label = SEGMENT_LABELS[decoded] ?? decoded;
+          const isLast = index === rest.length - 1;
+          return {
+            label,
+            href: isLast
+              ? undefined
+              : `${activeItem.href}/${rest.slice(0, index + 1).join("/")}`,
+          };
+        }),
+      ];
+    }
+  }
 
   return (
     <header className="sticky top-0 z-20 flex h-[var(--topbar-height)] w-full shrink-0 items-center justify-between gap-4 border-b border-border bg-surface px-4 sm:px-6 lg:px-8">

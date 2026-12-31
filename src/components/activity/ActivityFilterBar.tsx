@@ -17,7 +17,7 @@ import {
 
 interface ActivityFilterBarProps {
   filters: ActivityLogFilters;
-  adminUsers: readonly AdminUserRecord[];
+  adminUsers?: readonly AdminUserRecord[];
   onChange: (next: Partial<ActivityLogFilters>) => void;
   onReset: () => void;
   hasActiveFilters: boolean;
@@ -25,7 +25,6 @@ interface ActivityFilterBarProps {
 
 export function ActivityFilterBar({
   filters,
-  adminUsers,
   onChange,
   onReset,
   hasActiveFilters,
@@ -37,7 +36,7 @@ export function ActivityFilterBar({
           value={filters.search}
           onChange={(e) => onChange({ search: e.target.value })}
           onClear={() => onChange({ search: "" })}
-          placeholder="Search ID, description, or admin..."
+          placeholder="Search ID, action, or description..."
           className="lg:col-span-2"
         />
         <Select
@@ -58,7 +57,7 @@ export function ActivityFilterBar({
         />
       </div>
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Select
           aria-label="Filter by action type"
           value={filters.actionType}
@@ -66,15 +65,6 @@ export function ActivityFilterBar({
           onChange={(e) =>
             onChange({ actionType: e.target.value as "" | ActivityActionType })
           }
-        />
-        <Select
-          aria-label="Filter by admin user"
-          value={filters.actorAdminId}
-          options={[
-            { value: "", label: "All Admin Users" },
-            ...adminUsers.map((u) => ({ value: u.id, label: u.name })),
-          ]}
-          onChange={(e) => onChange({ actorAdminId: e.target.value })}
         />
         <Input
           type="date"
@@ -96,7 +86,7 @@ export function ActivityFilterBar({
           className="w-full"
         >
           <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-          Reset Filters
+          Reset
         </Button>
       </div>
     </SurfaceCard>

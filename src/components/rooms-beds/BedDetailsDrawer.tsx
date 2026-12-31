@@ -28,7 +28,11 @@ export function BedDetailsDrawer({ bedId, onClose }: BedDetailsDrawerProps) {
     updateBed,
     changeBedStatus,
     deleteUnusedBed,
+    canDo,
   } = useCustomers();
+
+  const canEdit = canDo("rooms-beds", "edit");
+  const canChangeStatus = canDo("rooms-beds", "suspend_activate");
 
   const [editOpen, setEditOpen] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
@@ -53,7 +57,8 @@ export function BedDetailsDrawer({ bedId, onClose }: BedDetailsDrawerProps) {
   const property = getPropertyById(bed.propertyId);
   const customer = property ? getCustomerById(property.customerId) : undefined;
 
-  const canDelete = bed.status !== "occupied" && !bed.hasHistory;
+  const isOccupied = bed.status === "occupied" || Boolean(bed.occupancy.tenantId);
+  const canDelete = canEdit && !isOccupied && !bed.hasHistory;
 
   const handleStatusChange = (nextStatus: BedStatus) => {
     setActionError(null);
@@ -251,31 +256,33 @@ export function BedDetailsDrawer({ bedId, onClose }: BedDetailsDrawerProps) {
             </div>
 
             {/* Quick Status Controls */}
-            <div className="space-y-2">
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Quick Status Actions
-              </h3>
-              <div className="grid grid-cols-2 gap-2">
-                {(["available", "reserved", "maintenance", "inactive"] as BedStatus[]).map(
-                  (target) => (
-                    <Button
-                      key={target}
-                      variant={bed.status === target ? "secondary" : "outline"}
-                      size="sm"
-                      disabled={bed.status === target}
-                      onClick={() => handleStatusChange(target)}
-                    >
-                      Mark {BED_STATUS_LABELS[target]}
-                    </Button>
-                  ),
-                )}
+            {canChangeStatus ? (
+              <div className="space-y-2">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  Quick Status Actions
+                </h3>
+                <div className="grid grid-cols-2 gap-2">
+                  {(["available", "reserved", "maintenance", "inactive"] as BedStatus[]).map(
+                    (target) => (
+                      <Button
+                        key={target}
+                        variant={bed.status === target ? "secondary" : "outline"}
+                        size="sm"
+                        disabled={bed.status === target || isOccupied}
+                        onClick={() => handleStatusChange(target)}
+                      >
+                        Mark {BED_STATUS_LABELS[target]}
+                      </Button>
+                    ),
+                  )}
+                </div>
+                {isOccupied ? (
+                  <p className="text-[11px] text-warning">
+                    This bed is currently occupied. Transfer or move out the assigned tenant inside the Tenant Profile before changing its status.
+                  </p>
+                ) : null}
               </div>
-              {bed.status === "occupied" && bed.occupancy.tenantId ? (
-                <p className="text-[11px] text-subtle-foreground">
-                  Tip: Prefer transferring or marking the tenant moved out inside the Tenant Profile so tenancy history stays accurate.
-                </p>
-              ) : null}
-            </div>
+            ) : null}
 
             {/* Notes */}
             <div className="space-y-1.5 border-t border-border pt-4">
@@ -292,42 +299,46 @@ export function BedDetailsDrawer({ bedId, onClose }: BedDetailsDrawerProps) {
           </div>
 
           {/* Footer */}
-          <div className="flex items-center justify-between gap-3 border-t border-border bg-surface px-5 py-3.5">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setEditOpen(true)}
-            >
-              <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-              Edit Bed
-            </Button>
+          {canEdit ? (
+            <div className="flex items-center justify-between gap-3 border-t border-border bg-surface px-5 py-3.5">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setEditOpen(true)}
+              >
+                <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                Edit Bed
+              </Button>
 
-            <Button
-              variant="danger"
-              size="sm"
-              disabled={!canDelete}
-              onClick={() => setConfirmDeleteOpen(true)}
-              title={
-                canDelete
-                  ? "Remove this unused bed"
-                  : "Cannot remove an occupied bed or one with history"
-              }
-            >
-              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-              Remove Unused
-            </Button>
-          </div>
+              <Button
+                variant="danger"
+                size="sm"
+                disabled={!canDelete}
+                onClick={() => setConfirmDeleteOpen(true)}
+                title={
+                  canDelete
+                    ? "Remove this unused bed"
+                    : "Cannot remove an occupied bed, linked tenant bed, or one with history"
+                }
+              >
+                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                Remove Unused
+              </Button>
+            </div>
+          ) : null}
         </aside>
       </div>
 
-      <BedFormModal
-        open={editOpen}
-        mode="edit"
-        roomNumber={room?.roomNumber ?? ""}
-        initialBed={bed}
-        onClose={() => setEditOpen(false)}
-        onSubmit={(input) => updateBed(bed.id, input)}
-      />
+      {canEdit ? (
+        <BedFormModal
+          open={editOpen}
+          mode="edit"
+          roomNumber={room?.roomNumber ?? ""}
+          initialBed={bed}
+          onClose={() => setEditOpen(false)}
+          onSubmit={(input) => updateBed(bed.id, input)}
+        />
+      ) : null}
 
       <ConfirmDialog
         open={confirmDeleteOpen}

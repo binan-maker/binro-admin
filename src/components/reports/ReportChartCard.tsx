@@ -35,24 +35,29 @@ export function ReportChartCard({
   subtitle,
   rightMeta,
   isEmpty = false,
-  emptyMessage = "No matching records for the selected filters.",
-  heightClass = "h-[240px]",
+  emptyMessage = "No matching records.",
+  heightClass = "h-[230px]",
   className,
   children,
 }: ReportChartCardProps) {
   const mounted = useMounted();
 
   return (
-    <SurfaceCard className={cn("bg-surface print-break-inside-avoid", className)}>
-      <div className="mb-4 flex items-start justify-between gap-3">
+    <SurfaceCard
+      className={cn(
+        "border-border/80 bg-surface p-5 shadow-none print-break-inside-avoid",
+        className,
+      )}
+    >
+      <div className="mb-4 flex items-center justify-between gap-3">
         <div className="min-w-0">
-          <h3 className="text-sm font-semibold text-foreground">{title}</h3>
+          <h3 className="text-sm font-medium text-foreground">{title}</h3>
           {subtitle ? (
             <p className="mt-0.5 text-xs text-muted-foreground">{subtitle}</p>
           ) : null}
         </div>
         {rightMeta ? (
-          <div className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
+          <div className="shrink-0 text-xs font-medium text-muted-foreground tabular-nums">
             {rightMeta}
           </div>
         ) : null}
@@ -70,7 +75,7 @@ export function ReportChartCard({
       ) : isEmpty ? (
         <div
           className={cn(
-            "flex items-center justify-center rounded-lg border border-dashed border-border bg-surface-muted/50 px-4 text-center text-xs text-muted-foreground",
+            "flex items-center justify-center rounded-lg border border-dashed border-border/80 bg-surface-muted/40 px-4 text-center text-xs text-muted-foreground",
             heightClass,
           )}
         >

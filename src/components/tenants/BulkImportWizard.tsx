@@ -56,7 +56,6 @@ const STEPS: ReadonlyArray<{ step: WizardStep; title: string }> = [
 export interface BulkImportWizardProps {
   presetCustomerId?: string;
   presetPropertyId?: string;
-  onboardingId?: string;
   embedded?: boolean;
   onImportComplete?: (job: TenantImportJob) => void;
 }
@@ -64,7 +63,6 @@ export interface BulkImportWizardProps {
 export function BulkImportWizard({
   presetCustomerId,
   presetPropertyId,
-  onboardingId,
   embedded = false,
   onImportComplete,
 }: BulkImportWizardProps = {}) {
@@ -271,7 +269,6 @@ export function BulkImportWizard({
       skippedCount,
       failedCount,
       duplicateWarnings: summary.duplicateRows,
-      onboardingId,
     });
 
     if (!result.ok || !result.data) {
@@ -301,7 +298,7 @@ export function BulkImportWizard({
           <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
             <SectionHeading
               title="Bulk Tenant Import"
-              description="Guided spreadsheet onboarding (.xlsx, .xls, .csv) with column mapping, conflict validation, preview editing, and downloadable reports."
+              description="Guided spreadsheet import (.xlsx, .xls, .csv) with column mapping, conflict validation, preview editing, and downloadable reports."
             />
             <Link
               href="/tenants"
@@ -459,7 +456,7 @@ export function BulkImportWizard({
                 onClick={() => downloadSampleTenantTemplate("xlsx")}
               >
                 <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                Sample .xlsx
+                Template .xlsx
               </Button>
               <Button
                 variant="outline"
@@ -467,7 +464,7 @@ export function BulkImportWizard({
                 onClick={() => downloadSampleTenantTemplate("csv")}
               >
                 <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                Sample .csv
+                Template .csv
               </Button>
             </div>
           </div>
@@ -887,7 +884,7 @@ export function BulkImportWizard({
               6. Confirm Bulk Import
             </h2>
             <p className="text-xs text-muted-foreground">
-              Review the final summary. This creates tenant records in temporary in-memory demo state, marks assigned beds Occupied, and never creates automatic rent dues.
+              Review the final summary. Confirming creates tenant records, marks assigned beds Occupied, and does not create automatic rent dues.
             </p>
           </div>
 

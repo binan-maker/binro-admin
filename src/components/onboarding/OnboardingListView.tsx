@@ -216,8 +216,7 @@ export function OnboardingListView() {
         />
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <SectionHeading
-            title="Customer Onboarding"
-            description="Manage customer setup, property configuration and tenant onboarding from one place."
+            title="Onboarding"
           />
           <Link
             href="/onboarding/new"

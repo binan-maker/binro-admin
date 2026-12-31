@@ -1,7 +1,8 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
-import { LifeBuoy } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, LifeBuoy } from "lucide-react";
 import {
   Bar,
   BarChart,
@@ -14,7 +15,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import type { SupportReport } from "@/types";
+import type { SortDirection, SupportReport } from "@/types";
 import { EmptyState, StatusTag, SurfaceCard } from "@/components/ui";
 import {
   TICKET_CATEGORY_LABELS,
@@ -24,7 +25,7 @@ import {
   TICKET_STATUS_VARIANTS,
   formatCount,
   formatResolutionDuration,
-  formatTicketDateTime,
+  formatShortDate,
 } from "@/lib";
 import { ReportKpiCard } from "./ReportKpiCard";
 import {
@@ -37,70 +38,135 @@ interface SupportReportViewProps {
   report: SupportReport;
 }
 
+type SupportSortField =
+  | "subject"
+  | "customerName"
+  | "propertyName"
+  | "priority"
+  | "status"
+  | "createdAt";
+
+const PRIORITY_ORDER = { urgent: 4, high: 3, medium: 2, low: 1 } as const;
+const STATUS_ORDER = {
+  open: 1,
+  in_progress: 2,
+  waiting_for_customer: 3,
+  resolved: 4,
+  closed: 5,
+} as const;
+
 export function SupportReportView({ report }: SupportReportViewProps) {
+  const [sortField, setSortField] = useState<SupportSortField>("createdAt");
+  const [sortDir, setSortDir] = useState<SortDirection>("desc");
+
+  const handleSort = (field: SupportSortField) => {
+    if (sortField === field) {
+      setSortDir((prev) => (prev === "asc" ? "desc" : "asc"));
+    } else {
+      setSortField(field);
+      setSortDir(field === "createdAt" || field === "priority" ? "desc" : "asc");
+    }
+  };
+
+  const renderSortIcon = (field: SupportSortField) => {
+    if (sortField !== field) {
+      return <ArrowUpDown className="h-3 w-3 text-subtle-foreground" aria-hidden="true" />;
+    }
+    return sortDir === "asc" ? (
+      <ArrowUp className="h-3 w-3 text-brand" aria-hidden="true" />
+    ) : (
+      <ArrowDown className="h-3 w-3 text-brand" aria-hidden="true" />
+    );
+  };
+
+  const sortedRows = [...report.rows].sort((a, b) => {
+    let cmp = 0;
+    if (sortField === "subject") cmp = a.subject.localeCompare(b.subject);
+    else if (sortField === "customerName") cmp = a.customerName.localeCompare(b.customerName);
+    else if (sortField === "propertyName") cmp = a.propertyName.localeCompare(b.propertyName);
+    else if (sortField === "priority") cmp = PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority];
+    else if (sortField === "status") cmp = STATUS_ORDER[a.status] - STATUS_ORDER[b.status];
+    else cmp = a.createdAt.localeCompare(b.createdAt);
+    return sortDir === "asc" ? cmp : -cmp;
+  });
+
+  // Only show average resolution when backed by at least 2 valid timestamped resolutions
+  const showAvgResolution =
+    report.avgResolutionHours !== null && report.resolvedWithTimestampCount >= 2;
+
   return (
     <div className="space-y-6">
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-9">
-        <ReportKpiCard label="Total Tickets" value={formatCount(report.totalTickets)} />
-        <ReportKpiCard label="Open" value={formatCount(report.openTickets)} tone="brand" />
-        <ReportKpiCard label="In Progress" value={formatCount(report.inProgressTickets)} tone="warning" />
-        <ReportKpiCard label="Waiting" value={formatCount(report.waitingForCustomerTickets)} />
-        <ReportKpiCard label="Resolved" value={formatCount(report.resolvedTickets)} tone="success" />
-        <ReportKpiCard label="Closed" value={formatCount(report.closedTickets)} />
-        <ReportKpiCard label="High Priority" value={formatCount(report.highPriorityTickets)} tone="warning" />
-        <ReportKpiCard
-          label="Urgent"
-          value={formatCount(report.urgentTickets)}
-          tone={report.urgentTickets > 0 ? "error" : "default"}
-        />
-        <ReportKpiCard
-          label="Avg Resolution"
-          value={formatResolutionDuration(report.avgResolutionHours)}
-          tone={report.avgResolutionHours !== null ? "brand" : "default"}
-          sublabel={
-            report.resolvedWithTimestampCount > 0
-              ? `From ${report.resolvedWithTimestampCount} timestamped ticket${report.resolvedWithTimestampCount === 1 ? "" : "s"}`
-              : "Timestamps unavailable"
-          }
-        />
+      {/* 4 Primary KPI Cards */}
+      <div className="space-y-3">
+        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+          <ReportKpiCard label="Total Tickets" value={formatCount(report.totalTickets)} />
+          <ReportKpiCard label="Open" value={formatCount(report.openTickets)} tone="brand" />
+          <ReportKpiCard label="In Progress" value={formatCount(report.inProgressTickets)} />
+          <ReportKpiCard label="Resolved" value={formatCount(report.resolvedTickets)} tone="success" />
+        </div>
+
+        {/* Compact Secondary Summary */}
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 px-1 text-xs text-muted-foreground">
+          <span>
+            Waiting: <strong className="font-medium text-foreground tabular-nums">{formatCount(report.waitingForCustomerTickets)}</strong>
+          </span>
+          <span>
+            Closed: <strong className="font-medium text-foreground tabular-nums">{formatCount(report.closedTickets)}</strong>
+          </span>
+          <span>
+            High Priority: <strong className="font-medium text-foreground tabular-nums">{formatCount(report.highPriorityTickets)}</strong>
+          </span>
+          <span>
+            Urgent: <strong className="font-medium text-foreground tabular-nums">{formatCount(report.urgentTickets)}</strong>
+          </span>
+          {showAvgResolution ? (
+            <span>
+              Avg Resolution:{" "}
+              <strong className="font-medium text-foreground tabular-nums">
+                {formatResolutionDuration(report.avgResolutionHours)}
+              </strong>
+            </span>
+          ) : null}
+        </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      {/* 3 Core Charts */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
         <ReportChartCard
-          title="Tickets Created Over Time"
-          subtitle="Support request volume by creation month"
+          title="Tickets Over Time"
           isEmpty={report.createdOverTime.length === 0}
+          heightClass="h-[220px]"
         >
           <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={[...report.createdOverTime]} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
-              <CartesianGrid vertical={false} stroke="#eef0f3" strokeDasharray="3 3" />
+            <BarChart data={[...report.createdOverTime]} margin={{ top: 8, right: 8, left: -18, bottom: 0 }}>
+              <CartesianGrid vertical={false} stroke="#f1f5f9" strokeDasharray="3 3" />
               <XAxis dataKey="label" tick={REPORT_AXIS_TICK_STYLE} axisLine={{ stroke: "#e5e7eb" }} tickLine={false} />
               <YAxis allowDecimals={false} tick={REPORT_AXIS_TICK_STYLE} axisLine={false} tickLine={false} />
               <Tooltip
                 contentStyle={REPORT_TOOLTIP_STYLE}
-                cursor={{ fill: "#f7f8fa" }}
-                formatter={(value) => [`${Number(value)} tickets`, "Created"]}
+                cursor={{ fill: "#f8fafc" }}
+                formatter={(value) => [`${Number(value)}`, "Tickets"]}
               />
-              <Bar dataKey="count" fill="#1d4ed8" radius={[4, 4, 0, 0]} maxBarSize={36} />
+              <Bar dataKey="count" fill="#1d4ed8" radius={[4, 4, 0, 0]} maxBarSize={28} />
             </BarChart>
           </ResponsiveContainer>
         </ReportChartCard>
 
         <ReportChartCard
           title="Tickets by Status"
-          subtitle="Current distribution across workflow statuses"
           isEmpty={report.byStatus.length === 0}
+          heightClass="h-[220px]"
         >
-          <div className="flex h-full flex-col items-center justify-center gap-5 sm:flex-row">
-            <div className="relative h-[180px] w-[180px] shrink-0">
+          <div className="flex h-full flex-col items-center justify-center gap-4">
+            <div className="relative h-[136px] w-[136px] shrink-0">
               <ResponsiveContainer width="100%" height="100%">
                 <PieChart>
                   <Pie
                     data={[...report.byStatus]}
                     dataKey="value"
                     nameKey="name"
-                    innerRadius={52}
-                    outerRadius={76}
+                    innerRadius={42}
+                    outerRadius={62}
                     paddingAngle={2}
                     stroke="#ffffff"
                     strokeWidth={2}
@@ -112,43 +178,43 @@ export function SupportReportView({ report }: SupportReportViewProps) {
                   <Tooltip contentStyle={REPORT_TOOLTIP_STYLE} />
                 </PieChart>
               </ResponsiveContainer>
-              <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
-                <span className="text-xl font-semibold text-foreground tabular-nums">
+              <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+                <span className="text-lg font-semibold text-foreground tabular-nums">
                   {report.totalTickets}
                 </span>
-                <span className="text-[11px] text-muted-foreground">Tickets</span>
               </div>
             </div>
-            <ul className="w-full max-w-[200px] space-y-2 text-xs">
+            <div className="flex flex-wrap items-center justify-center gap-x-3.5 gap-y-1 text-[11px] text-muted-foreground">
               {report.byStatus.map((entry) => (
-                <li key={entry.name} className="flex items-center justify-between gap-2">
-                  <span className="flex items-center gap-2 text-foreground">
-                    <span className="h-2.5 w-2.5 rounded-[3px]" style={{ backgroundColor: entry.color }} aria-hidden="true" />
-                    {entry.name}
-                  </span>
-                  <span className="font-mono text-muted-foreground tabular-nums">{entry.value}</span>
-                </li>
+                <span key={entry.name} className="inline-flex items-center gap-1.5">
+                  <span
+                    className="h-2 w-2 rounded-full"
+                    style={{ backgroundColor: entry.color }}
+                    aria-hidden="true"
+                  />
+                  {entry.name} ({entry.value})
+                </span>
               ))}
-            </ul>
+            </div>
           </div>
         </ReportChartCard>
 
         <ReportChartCard
           title="Tickets by Priority"
-          subtitle="Urgent, high, medium, and low priority mix"
           isEmpty={report.byPriority.length === 0}
+          heightClass="h-[220px]"
         >
           <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={[...report.byPriority]} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
-              <CartesianGrid vertical={false} stroke="#eef0f3" strokeDasharray="3 3" />
+            <BarChart data={[...report.byPriority]} margin={{ top: 8, right: 8, left: -18, bottom: 0 }}>
+              <CartesianGrid vertical={false} stroke="#f1f5f9" strokeDasharray="3 3" />
               <XAxis dataKey="name" tick={REPORT_AXIS_TICK_STYLE} axisLine={{ stroke: "#e5e7eb" }} tickLine={false} />
               <YAxis allowDecimals={false} tick={REPORT_AXIS_TICK_STYLE} axisLine={false} tickLine={false} />
               <Tooltip
                 contentStyle={REPORT_TOOLTIP_STYLE}
-                cursor={{ fill: "#f7f8fa" }}
-                formatter={(value) => [`${Number(value)} tickets`, "Count"]}
+                cursor={{ fill: "#f8fafc" }}
+                formatter={(value) => [`${Number(value)}`, "Tickets"]}
               />
-              <Bar dataKey="value" radius={[4, 4, 0, 0]} maxBarSize={44}>
+              <Bar dataKey="value" radius={[4, 4, 0, 0]} maxBarSize={36}>
                 {report.byPriority.map((entry) => (
                   <Cell key={entry.name} fill={entry.color} />
                 ))}
@@ -156,92 +222,66 @@ export function SupportReportView({ report }: SupportReportViewProps) {
             </BarChart>
           </ResponsiveContainer>
         </ReportChartCard>
-
-        <ReportChartCard
-          title="Tickets by Category"
-          subtitle="Support issues grouped by category"
-          isEmpty={report.byCategory.length === 0}
-        >
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart
-              data={[...report.byCategory]}
-              layout="vertical"
-              margin={{ top: 4, right: 18, left: 20, bottom: 0 }}
-            >
-              <CartesianGrid horizontal={false} stroke="#eef0f3" strokeDasharray="3 3" />
-              <XAxis type="number" allowDecimals={false} tick={REPORT_AXIS_TICK_STYLE} axisLine={false} tickLine={false} />
-              <YAxis
-                type="category"
-                dataKey="name"
-                width={140}
-                tick={REPORT_AXIS_TICK_STYLE}
-                axisLine={false}
-                tickLine={false}
-              />
-              <Tooltip
-                contentStyle={REPORT_TOOLTIP_STYLE}
-                cursor={{ fill: "#f7f8fa" }}
-                formatter={(value) => [`${Number(value)} tickets`, "Count"]}
-              />
-              <Bar dataKey="count" fill="#3b82f6" radius={[0, 4, 4, 0]} maxBarSize={20} />
-            </BarChart>
-          </ResponsiveContainer>
-        </ReportChartCard>
-
-        <ReportChartCard
-          title="Tickets Handled by Admin"
-          subtitle="Active vs. resolved/closed ticket assignments per demo admin"
-          isEmpty={report.byAdmin.length === 0}
-          className="lg:col-span-2"
-          heightClass="h-[230px]"
-        >
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={[...report.byAdmin]} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
-              <CartesianGrid vertical={false} stroke="#eef0f3" strokeDasharray="3 3" />
-              <XAxis dataKey="adminName" tick={REPORT_AXIS_TICK_STYLE} axisLine={{ stroke: "#e5e7eb" }} tickLine={false} />
-              <YAxis allowDecimals={false} tick={REPORT_AXIS_TICK_STYLE} axisLine={false} tickLine={false} />
-              <Tooltip contentStyle={REPORT_TOOLTIP_STYLE} cursor={{ fill: "#f7f8fa" }} />
-              <Bar dataKey="activeOpen" name="Active / Open" stackId="a" fill="#1d4ed8" maxBarSize={44} />
-              <Bar dataKey="resolvedOrClosed" name="Resolved / Closed" stackId="a" fill="#15803d" radius={[4, 4, 0, 0]} maxBarSize={44} />
-            </BarChart>
-          </ResponsiveContainer>
-        </ReportChartCard>
       </div>
 
-      {/* Support Tickets Detail Table */}
-      <SurfaceCard className="overflow-hidden bg-surface p-0 print-break-inside-avoid">
-        <div className="border-b border-border px-5 py-4">
-          <h3 className="text-sm font-semibold text-foreground">Support Ticket Report Table</h3>
-          <p className="text-xs text-muted-foreground">
-            {report.rows.length} ticket{report.rows.length === 1 ? "" : "s"} matching active filters.
-          </p>
+      {/* Clean Support Tickets Table */}
+      <SurfaceCard className="overflow-hidden border-border/80 bg-surface p-0 shadow-none print-break-inside-avoid">
+        <div className="flex items-center justify-between border-b border-border/80 px-5 py-3.5">
+          <h3 className="text-sm font-medium text-foreground">Tickets</h3>
+          <span className="text-xs text-muted-foreground tabular-nums">
+            {sortedRows.length}
+          </span>
         </div>
 
-        {report.rows.length === 0 ? (
+        {sortedRows.length === 0 ? (
           <div className="p-6">
             <EmptyState
               icon={LifeBuoy}
               title="No matching tickets"
-              description="Try adjusting or resetting your date range, priority, or status filters."
+              description="Try adjusting or resetting filters."
             />
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[920px] border-collapse text-left text-sm">
+            <table className="w-full min-w-[820px] border-collapse text-left text-sm">
               <thead>
-                <tr className="border-b border-border bg-surface-muted/60 text-xs font-medium text-muted-foreground">
-                  <th className="px-5 py-3">Ticket</th>
-                  <th className="px-3 py-3">Customer / Property</th>
-                  <th className="px-3 py-3">Category</th>
-                  <th className="px-3 py-3">Priority</th>
-                  <th className="px-3 py-3">Status</th>
-                  <th className="px-3 py-3">Assignee</th>
-                  <th className="px-5 py-3 text-right">Created</th>
+                <tr className="border-b border-border/80 bg-surface-muted/40 text-xs font-medium text-muted-foreground">
+                  <th className="px-5 py-3">
+                    <button type="button" className="inline-flex items-center gap-1 hover:text-foreground" onClick={() => handleSort("subject")}>
+                      Ticket {renderSortIcon("subject")}
+                    </button>
+                  </th>
+                  <th className="px-3 py-3">
+                    <button type="button" className="inline-flex items-center gap-1 hover:text-foreground" onClick={() => handleSort("customerName")}>
+                      Customer {renderSortIcon("customerName")}
+                    </button>
+                  </th>
+                  <th className="px-3 py-3">
+                    <button type="button" className="inline-flex items-center gap-1 hover:text-foreground" onClick={() => handleSort("propertyName")}>
+                      Property {renderSortIcon("propertyName")}
+                    </button>
+                  </th>
+                  <th className="px-3 py-3">
+                    <button type="button" className="inline-flex items-center gap-1 hover:text-foreground" onClick={() => handleSort("priority")}>
+                      Priority {renderSortIcon("priority")}
+                    </button>
+                  </th>
+                  <th className="px-3 py-3">
+                    <button type="button" className="inline-flex items-center gap-1 hover:text-foreground" onClick={() => handleSort("status")}>
+                      Status {renderSortIcon("status")}
+                    </button>
+                  </th>
+                  <th className="px-3 py-3 text-right">
+                    <button type="button" className="inline-flex items-center gap-1 hover:text-foreground" onClick={() => handleSort("createdAt")}>
+                      Created {renderSortIcon("createdAt")}
+                    </button>
+                  </th>
+                  <th className="px-5 py-3 text-right">Action</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-border">
-                {report.rows.map((row) => (
-                  <tr key={row.id} className="transition-colors hover:bg-surface-muted/40">
+              <tbody className="divide-y divide-border/70">
+                {sortedRows.map((row) => (
+                  <tr key={row.id} className="transition-colors hover:bg-surface-muted/35">
                     <td className="px-5 py-3">
                       <Link
                         href={`/support/${row.id}`}
@@ -249,15 +289,12 @@ export function SupportReportView({ report }: SupportReportViewProps) {
                       >
                         {row.subject}
                       </Link>
-                      <p className="font-mono text-[11px] text-subtle-foreground">{row.id}</p>
+                      <p className="mt-0.5 text-[11px] text-subtle-foreground">
+                        <span className="font-mono">{row.id}</span> · {TICKET_CATEGORY_LABELS[row.category]}
+                      </p>
                     </td>
-                    <td className="px-3 py-3">
-                      <p className="text-foreground">{row.customerName}</p>
-                      <p className="text-xs text-muted-foreground">{row.propertyName}</p>
-                    </td>
-                    <td className="px-3 py-3 text-xs text-foreground">
-                      {TICKET_CATEGORY_LABELS[row.category]}
-                    </td>
+                    <td className="px-3 py-3 text-foreground">{row.customerName}</td>
+                    <td className="px-3 py-3 text-muted-foreground">{row.propertyName}</td>
                     <td className="px-3 py-3">
                       <StatusTag variant={TICKET_PRIORITY_VARIANTS[row.priority]}>
                         {TICKET_PRIORITY_LABELS[row.priority]}
@@ -268,9 +305,16 @@ export function SupportReportView({ report }: SupportReportViewProps) {
                         {TICKET_STATUS_LABELS[row.status]}
                       </StatusTag>
                     </td>
-                    <td className="px-3 py-3 text-xs text-foreground">{row.assigneeName}</td>
-                    <td className="px-5 py-3 text-right font-mono text-xs text-muted-foreground tabular-nums">
-                      {formatTicketDateTime(row.createdAt)}
+                    <td className="px-3 py-3 text-right text-xs text-muted-foreground tabular-nums">
+                      {formatShortDate(row.createdAt)}
+                    </td>
+                    <td className="px-5 py-3 text-right">
+                      <Link
+                        href={`/support/${row.id}`}
+                        className="text-xs font-medium text-brand hover:underline"
+                      >
+                        View
+                      </Link>
                     </td>
                   </tr>
                 ))}

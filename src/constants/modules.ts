@@ -17,16 +17,9 @@ export const PLANNED_MODULES: readonly ModuleDefinition[] = [
   },
   {
     key: "tenants",
-    title: "Tenants & Bulk Onboarding",
+    title: "Tenants & Bulk Import",
     description: "Tenant records, allocations, and batch import workflows.",
     routeHint: "/tenants",
-    status: "planned",
-  },
-  {
-    key: "onboarding",
-    title: "Customer Onboarding",
-    description: "Guided activation steps for new PG operator accounts.",
-    routeHint: "/onboarding",
     status: "planned",
   },
   {

@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import type { Metadata } from "next";
 import { CustomerListView } from "@/components/customers";
 
@@ -7,5 +8,9 @@ export const metadata: Metadata = {
 };
 
 export default function CustomersPage() {
-  return <CustomerListView />;
+  return (
+    <Suspense fallback={null}>
+      <CustomerListView />
+    </Suspense>
+  );
 }

@@ -8,6 +8,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import {
   INITIAL_CUSTOMER_ACTIVITIES,
@@ -36,13 +37,11 @@ import {
   INITIAL_DEMO_TENANTS,
   INITIAL_SYNCED_DEMO_BEDS,
 } from "@/constants/demoTenants";
-import { INITIAL_DEMO_ONBOARDING_RECORDS } from "@/constants/demoOnboarding";
-import { APP_CONFIG } from "@/constants";
+import { APP_CONFIG, DEFAULT_SYSTEM_SETTINGS } from "@/constants";
 import {
   ACCOUNT_STATUS_LABELS,
   ALLOWED_TICKET_TRANSITIONS,
   BED_STATUS_LABELS,
-  WORKFLOW_ONBOARDING_STATUS_LABELS,
   PROPERTY_STATUS_LABELS,
   ROOM_STATUS_LABELS,
   SUBSCRIPTION_LIFECYCLE_LABELS,
@@ -50,16 +49,14 @@ import {
   TICKET_CATEGORY_LABELS,
   TICKET_PRIORITY_LABELS,
   TICKET_STATUS_LABELS,
-  computeOnboardingProgress,
   computePropertyRoomRelationship,
-  createDefaultOnboardingChecklist,
-  evaluateOnboardingVerificationChecks,
   findDuplicateCustomer,
   findDuplicateProperty,
   generateBedLabels,
   generateNextCustomerId,
   generateNextId,
   generateNextPropertyId,
+  getFloorDisplayName,
   getNowTimestamp,
   getRefundableBalance,
   getRefundedAmountForPayment,
@@ -71,6 +68,17 @@ import {
   clonePermissionsMap,
   generateInitials,
   summarizeFieldDiff,
+  cloneSystemSettings,
+  commitExportHistoryToStore,
+  commitSettingsToStore,
+  getExportHistoryClientSnapshot,
+  getExportHistoryServerSnapshot,
+  getSettingsClientSnapshot,
+  getSettingsSectionMeta,
+  getSettingsServerSnapshot,
+  subscribeExportHistoryStore,
+  subscribeSettingsStore,
+  validateSettingsSection,
 } from "@/lib";
 import type {
   AddTicketMessageInput,
@@ -86,10 +94,6 @@ import type {
   DemoSupportAdmin,
   Floor,
   FloorFormInput,
-  OnboardingChecklistKey,
-  OnboardingImportSnapshot,
-  OnboardingRecord,
-  OnboardingStatus,
   PaymentRecord,
   Property,
   PropertyActivityEntry,
@@ -125,6 +129,9 @@ import type {
   PermissionModuleKey,
   ActivityLogRecord,
   RecordActivityInput,
+  EditableSettingsSectionKey,
+  ExportHistoryRecord,
+  SystemSettings,
 } from "@/types";
 import { ToastBanner } from "./ToastBanner";
 
@@ -190,6 +197,7 @@ interface CustomersContextValue {
     id: string,
     nextStatus: RoomStatus,
   ) => MutationResult<Room>;
+  deleteEmptyRoom: (id: string) => MutationResult<Room>;
 
   // Beds
   beds: readonly Bed[];
@@ -234,53 +242,9 @@ interface CustomersContextValue {
     skippedCount: number;
     failedCount: number;
     duplicateWarnings: number;
-    onboardingId?: string;
   }) => MutationResult<TenantImportJob>;
 
-  // Onboarding (Stage 8 workflow records referencing live entities)
-  onboardingRecords: readonly OnboardingRecord[];
-  getOnboardingById: (id: string) => OnboardingRecord | undefined;
-  getOnboardingByCustomerId: (customerId: string) => OnboardingRecord[];
-  getOnboardingByPropertyId: (propertyId: string) => OnboardingRecord[];
-  createOnboarding: (params: {
-    customerId: string;
-    propertyId?: string | null;
-    expectedTenants?: number | null;
-    initialNote?: string;
-  }) => MutationResult<OnboardingRecord>;
-  linkOnboardingCustomer: (
-    onboardingId: string,
-    customerId: string,
-  ) => MutationResult<OnboardingRecord>;
-  linkOnboardingProperty: (
-    onboardingId: string,
-    propertyId: string | null,
-  ) => MutationResult<OnboardingRecord>;
-  updateOnboardingExpectedTenants: (
-    onboardingId: string,
-    expectedTenants: number | null,
-  ) => MutationResult<OnboardingRecord>;
-  markOnboardingImportReviewed: (
-    onboardingId: string,
-    reviewed: boolean,
-  ) => MutationResult<OnboardingRecord>;
-  changeOnboardingStatus: (
-    onboardingId: string,
-    nextStatus: OnboardingStatus,
-  ) => MutationResult<OnboardingRecord>;
-  toggleOnboardingChecklistItem: (
-    onboardingId: string,
-    key: OnboardingChecklistKey,
-  ) => MutationResult<OnboardingRecord>;
-  addOnboardingNote: (
-    onboardingId: string,
-    content: string,
-  ) => MutationResult<OnboardingRecord>;
-  completeOnboardingVerification: (
-    onboardingId: string,
-  ) => MutationResult<OnboardingRecord>;
-
-  // Subscriptions (minimal shared Stage 9 bridge for Stage 10 Payments & Revenue)
+  // Subscriptions (minimal shared bridge for Payments & Revenue)
   subscriptions: readonly SubscriptionRecord[];
   getSubscriptionById: (id: string) => SubscriptionRecord | undefined;
   getSubscriptionsByCustomerId: (customerId: string) => SubscriptionRecord[];
@@ -388,12 +352,36 @@ interface CustomersContextValue {
   getActivityLogsByTicketId: (ticketId: string) => ActivityLogRecord[];
   getActivityLogsByAdminUserId: (adminUserId: string) => ActivityLogRecord[];
 
+  // Settings & System Configuration (localStorage persistence)
+  settings: SystemSettings;
+  exportHistory: readonly ExportHistoryRecord[];
+  updateSettingsSection: <K extends EditableSettingsSectionKey>(
+    section: K,
+    nextSectionValue: SystemSettings[K],
+  ) => MutationResult<SystemSettings>;
+  resetSettingsSection: (
+    section: EditableSettingsSectionKey,
+  ) => MutationResult<SystemSettings>;
+  recordExportHistory: (
+    entry: Omit<ExportHistoryRecord, "id">,
+  ) => ExportHistoryRecord;
+
   notify: (message: string) => void;
 }
 
 const CustomersContext = createContext<CustomersContextValue | null>(null);
 
-function toCustomerPropertyRecord(property: Property): CustomerPropertyRecord {
+function toCustomerPropertyRecord(
+  property: Property,
+  activeTenantCount: number,
+): CustomerPropertyRecord {
+  const mappedStatus: CustomerPropertyRecord["status"] =
+    property.status === "under_setup"
+      ? "setup_pending"
+      : property.status === "inactive"
+        ? "inactive"
+        : "active";
+
   return {
     id: property.id,
     customerId: property.customerId,
@@ -402,17 +390,16 @@ function toCustomerPropertyRecord(property: Property): CustomerPropertyRecord {
     area: property.address.line2 || property.address.line1,
     roomCount: property.roomCount,
     bedCount: property.totalBeds,
-    tenantCount: property.occupiedBeds,
-    status: property.status === "under_setup" ? "setup_pending" : "active",
+    tenantCount: activeTenantCount,
+    status: mappedStatus,
   };
 }
 
 /**
- * Unified temporary in-memory demo store for Stages 4, 5, and 6:
+ * Unified in-memory store:
  * Customer -> Property -> Floor -> Room -> Bed
  *
  * All structural and occupancy totals are computed dynamically from live arrays.
- * Swap this provider for shared Supabase queries once the database schema is finalized.
  */
 export function CustomersProvider({ children }: { children: React.ReactNode }) {
   const [customers, setCustomers] = useState<Customer[]>(() => [
@@ -428,9 +415,6 @@ export function CustomersProvider({ children }: { children: React.ReactNode }) {
     ...INITIAL_DEMO_TENANTS,
   ]);
   const [importJobs, setImportJobs] = useState<TenantImportJob[]>([]);
-  const [onboardingRecords, setOnboardingRecords] = useState<
-    OnboardingRecord[]
-  >(() => [...INITIAL_DEMO_ONBOARDING_RECORDS]);
   const [subscriptions, setSubscriptions] = useState<SubscriptionRecord[]>(
     () => [...INITIAL_DEMO_SUBSCRIPTIONS],
   );
@@ -461,6 +445,16 @@ export function CustomersProvider({ children }: { children: React.ReactNode }) {
   const [propertyActivities, setPropertyActivities] = useState<
     PropertyActivityEntry[]
   >(() => [...INITIAL_PROPERTY_ACTIVITIES]);
+  const settings = useSyncExternalStore(
+    subscribeSettingsStore,
+    getSettingsClientSnapshot,
+    getSettingsServerSnapshot,
+  );
+  const exportHistory = useSyncExternalStore(
+    subscribeExportHistoryStore,
+    getExportHistoryClientSnapshot,
+    getExportHistoryServerSnapshot,
+  );
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const timerRef = useRef<number | null>(null);
 
@@ -557,8 +551,8 @@ export function CustomersProvider({ children }: { children: React.ReactNode }) {
       if (lastAccessDeniedRef.current === dedupeKey) return;
       lastAccessDeniedRef.current = dedupeKey;
       recordActivity({
-        action: "Access Denied (Demo)",
-        description: `Blocked demo navigation to ${pathname} because active role "${activeAdminRole?.name ?? "No Role"}" lacks ${moduleKey}:view permission.`,
+        action: "Access Denied",
+        description: `Blocked navigation to ${pathname} due to insufficient ${moduleKey}:view permission.`,
         module: "activity-logs",
         category: "security_settings",
         actionType: "access_denied",
@@ -567,7 +561,7 @@ export function CustomersProvider({ children }: { children: React.ReactNode }) {
         entityId: moduleKey,
         entityLabel: pathname,
         previousValue: null,
-        newValue: "Denied (Frontend Demo RBAC)",
+        newValue: "Denied",
         metadata: {
           moduleKey,
           routeAttempted: pathname,
@@ -575,7 +569,7 @@ export function CustomersProvider({ children }: { children: React.ReactNode }) {
         },
       });
     },
-    [activeAdmin, activeAdminRole, recordActivity],
+    [activeAdmin, recordActivity],
   );
 
   const getActivityLogsByCustomerId = useCallback(
@@ -611,6 +605,188 @@ export function CustomersProvider({ children }: { children: React.ReactNode }) {
           (entry.entityType === "admin_user" && entry.entityId === adminUserId),
       ),
     [activityLogs],
+  );
+
+  // Stage 15 Settings & System Configuration mutations (shared demo store + localStorage)
+  const updateSettingsSection = useCallback(
+    <K extends EditableSettingsSectionKey>(
+      section: K,
+      nextSectionValue: SystemSettings[K],
+    ): MutationResult<SystemSettings> => {
+      if (!canDo("settings", "edit")) {
+        recordAccessDenied("settings", `/settings?section=${section}`);
+        return {
+          ok: false,
+          error:
+            "Your current demo role does not have permission to edit system settings.",
+        };
+      }
+
+      const validationErrors = validateSettingsSection(
+        section,
+        nextSectionValue,
+      );
+      const firstError = Object.values(validationErrors)[0];
+      if (firstError) {
+        return { ok: false, error: firstError };
+      }
+
+      const prevSection = settings[section];
+      const sectionMeta = getSettingsSectionMeta(section);
+
+      const flattenForDiff = (obj: object): Record<string, string> => {
+        const result: Record<string, string> = {};
+        for (const [k, v] of Object.entries(obj)) {
+          if (Array.isArray(v)) {
+            result[k] = v.join(", ");
+          } else if (v && typeof v === "object") {
+            const enabledKeys = Object.entries(v as Record<string, unknown>)
+              .filter(([, enabled]) => Boolean(enabled))
+              .map(([itemKey]) => itemKey);
+            result[k] = `${enabledKeys.length} enabled`;
+          } else if (typeof v === "boolean") {
+            result[k] = v ? "Enabled" : "Disabled";
+          } else {
+            result[k] = String(v ?? "");
+          }
+        }
+        return result;
+      };
+
+      const prevFlat = flattenForDiff(prevSection as unknown as object);
+      const nextFlat = flattenForDiff(nextSectionValue as unknown as object);
+      const keys = Array.from(
+        new Set([...Object.keys(prevFlat), ...Object.keys(nextFlat)]),
+      );
+      const diffPairs = keys.map((key) => ({
+        label: key
+          .replace(/([A-Z])/g, " $1")
+          .replace(/_/g, " ")
+          .replace(/^./, (ch) => ch.toUpperCase()),
+        before: prevFlat[key] ?? "",
+        after: nextFlat[key] ?? "",
+      }));
+      const diff = summarizeFieldDiff(diffPairs);
+
+      if (diff.changedLabels.length === 0) {
+        return { ok: true, data: settings };
+      }
+
+      const nextSettings: SystemSettings = {
+        ...cloneSystemSettings(settings),
+        [section]: nextSectionValue,
+        updatedAt: getNowTimestamp(),
+      };
+
+      const persisted = commitSettingsToStore(nextSettings);
+
+      const isSecuritySensitive =
+        section === "payments" ||
+        section === "subscriptions" ||
+        section === "customer_onboarding" ||
+        section === "support";
+
+      recordActivity({
+        action: `${sectionMeta.label} Updated`,
+        description: `Updated ${diff.changedLabels.join(", ")} in ${sectionMeta.label}.`,
+        module: "settings",
+        category: "security_settings",
+        actionType: "update",
+        severity: isSecuritySensitive ? "security" : "normal",
+        entityType: "settings",
+        entityId: section,
+        entityLabel: sectionMeta.label,
+        previousValue: diff.previousValue,
+        newValue: diff.newValue,
+        metadata: {
+          settingCategory: sectionMeta.label,
+          fieldsChanged: diff.changedLabels.length,
+        },
+      });
+
+      notify(
+        persisted
+          ? `${sectionMeta.label} saved.`
+          : `${sectionMeta.label} updated for this session (browser storage unavailable).`,
+      );
+      return { ok: true, data: nextSettings };
+    },
+    [canDo, notify, recordAccessDenied, recordActivity, settings],
+  );
+
+  const resetSettingsSection = useCallback(
+    (section: EditableSettingsSectionKey): MutationResult<SystemSettings> => {
+      if (!canDo("settings", "edit")) {
+        recordAccessDenied("settings", `/settings?section=${section}`);
+        return {
+          ok: false,
+          error:
+            "Your current demo role does not have permission to restore default settings.",
+        };
+      }
+
+      const sectionMeta = getSettingsSectionMeta(section);
+      const defaultsClone = cloneSystemSettings(DEFAULT_SYSTEM_SETTINGS);
+      const nextSettings: SystemSettings = {
+        ...cloneSystemSettings(settings),
+        [section]: defaultsClone[section],
+        updatedAt: getNowTimestamp(),
+      };
+
+      commitSettingsToStore(nextSettings);
+
+      recordActivity({
+        action: `${sectionMeta.label} Restored to Defaults`,
+        description: `Restored ${sectionMeta.label} to BinRo Admin initial default configuration.`,
+        module: "settings",
+        category: "security_settings",
+        actionType: "update",
+        severity: "security",
+        entityType: "settings",
+        entityId: section,
+        entityLabel: sectionMeta.label,
+        previousValue: "Custom configuration",
+        newValue: "Default configuration",
+        metadata: {
+          settingCategory: sectionMeta.label,
+          restoredDefaults: true,
+        },
+      });
+
+      notify(`${sectionMeta.label} restored to defaults.`);
+      return { ok: true, data: nextSettings };
+    },
+    [canDo, notify, recordAccessDenied, recordActivity, settings],
+  );
+
+  const recordExportHistory = useCallback(
+    (entry: Omit<ExportHistoryRecord, "id">): ExportHistoryRecord => {
+      const record: ExportHistoryRecord = {
+        ...entry,
+        id: `EXP-${Date.now().toString(36).toUpperCase()}`,
+      };
+      commitExportHistoryToStore([record, ...exportHistory]);
+      recordActivity({
+        action: `Exported ${entry.label}`,
+        description: `Generated ${entry.filename} (${entry.rowCount} row${entry.rowCount === 1 ? "" : "s"}) from Data & Export Settings.`,
+        module: "settings",
+        category: "security_settings",
+        actionType: "update",
+        severity: "normal",
+        entityType: "settings",
+        entityId: "data_export",
+        entityLabel: entry.label,
+        previousValue: null,
+        newValue: entry.status === "generated" ? "Generated" : "Failed",
+        metadata: {
+          datasetType: entry.datasetType,
+          rowCount: entry.rowCount,
+          filename: entry.filename,
+        },
+      });
+      return record;
+    },
+    [exportHistory, recordActivity],
   );
 
   // Derive Stage 13 adminActivities directly from the unified activityLogs (zero duplicate store)
@@ -729,12 +905,10 @@ export function CustomersProvider({ children }: { children: React.ReactNode }) {
     (nextId: string) => {
       const target = adminUsers.find((u) => u.id === nextId);
       if (!target) return;
-      const roleName =
-        adminRoles.find((r) => r.id === target.roleId)?.name ?? "Unknown Role";
       setActiveAdminIdState(nextId);
-      notify(`Previewing as ${target.name} (${roleName}) — frontend demo mode.`);
+      notify(`Switched to ${target.name}.`);
     },
-    [adminUsers, adminRoles, notify],
+    [adminUsers, notify],
   );
 
   // Derive live structural & occupancy counts for every property from floors/rooms/beds
@@ -753,13 +927,37 @@ export function CustomersProvider({ children }: { children: React.ReactNode }) {
         roomCount: rel.roomCount,
         totalBeds: rel.totalBeds,
         occupiedBeds: rel.occupiedBeds,
+        availableBeds: rel.availableBeds,
       };
     });
   }, [rawProperties, floors, rooms, beds]);
 
+  // Deduplicated active & notice-period tenant counts per property from live tenants
+  const activeTenantIdsByProperty = useMemo(() => {
+    const map = new Map<string, Set<string>>();
+    for (const tenant of tenants) {
+      if (!isOccupyingStatus(tenant.tenancy.status)) continue;
+      const propId = tenant.accommodation.propertyId;
+      if (!propId) continue;
+      let bucket = map.get(propId);
+      if (!bucket) {
+        bucket = new Set<string>();
+        map.set(propId, bucket);
+      }
+      bucket.add(tenant.id);
+    }
+    return map;
+  }, [tenants]);
+
   const properties = useMemo<CustomerPropertyRecord[]>(
-    () => propertyRecords.map(toCustomerPropertyRecord),
-    [propertyRecords],
+    () =>
+      propertyRecords.map((prop) =>
+        toCustomerPropertyRecord(
+          prop,
+          activeTenantIdsByProperty.get(prop.id)?.size ?? 0,
+        ),
+      ),
+    [propertyRecords, activeTenantIdsByProperty],
   );
 
   // --- Selectors ---
@@ -943,7 +1141,6 @@ export function CustomersProvider({ children }: { children: React.ReactNode }) {
         adminNotes: input.adminNotes.trim(),
         accountStatus: "active",
         subscriptionStatus: "not_assigned",
-        onboardingStatus: input.onboardingStatus,
         joinedDate: todayIso,
         subscriptionPlan: null,
         subscriptionRenewalDate: null,
@@ -976,7 +1173,7 @@ export function CustomersProvider({ children }: { children: React.ReactNode }) {
         metadata: { city: newCustomer.city, businessType: newCustomer.businessType },
       });
 
-      notify(`Demo customer ${newCustomer.ownerName} (${nextId}) added.`);
+      notify(`Customer ${newCustomer.ownerName} (${nextId}) added.`);
       return { ok: true, data: newCustomer };
     },
     [customers, recordActivity, notify],
@@ -1004,7 +1201,6 @@ export function CustomersProvider({ children }: { children: React.ReactNode }) {
         state: input.state.trim(),
         pinCode: input.pinCode.trim(),
         adminNotes: input.adminNotes.trim(),
-        onboardingStatus: input.onboardingStatus,
       };
 
       setCustomers((prev) => prev.map((c) => (c.id === id ? updated : c)));
@@ -1100,6 +1296,13 @@ export function CustomersProvider({ children }: { children: React.ReactNode }) {
   // --- Property Mutations ---
   const addProperty = useCallback(
     (input: PropertyFormInput): MutationResult<Property> => {
+      if (!canDo("properties", "create")) {
+        recordAccessDenied("properties", "/properties");
+        const msg = "Permission denied: your role cannot create properties.";
+        notify(msg);
+        return { ok: false, error: msg };
+      }
+
       const owner = customers.find((c) => c.id === input.customerId);
       if (!owner) {
         return {
@@ -1108,15 +1311,20 @@ export function CustomersProvider({ children }: { children: React.ReactNode }) {
         };
       }
 
+      const parsedFloors = Number.parseInt(input.floors, 10);
+      if (Number.isNaN(parsedFloors) || parsedFloors < 1 || parsedFloors > 50) {
+        return {
+          ok: false,
+          error: "Enter a floor count between 1 and 50.",
+        };
+      }
+      const floorsCount = parsedFloors;
+
       const duplicateError = findDuplicateProperty(rawProperties, input);
       if (duplicateError) return { ok: false, error: duplicateError };
 
       const todayIso = new Date().toISOString().slice(0, 10);
       const nextId = generateNextPropertyId(rawProperties);
-      const floorsCount = Math.max(
-        1,
-        Number.parseInt(input.floors || "1", 10) || 1,
-      );
 
       const newProperty: Property = {
         id: nextId,
@@ -1140,28 +1348,38 @@ export function CustomersProvider({ children }: { children: React.ReactNode }) {
         roomCount: 0,
         totalBeds: 0,
         occupiedBeds: 0,
+        availableBeds: 0,
         createdAt: todayIso,
         updatedAt: todayIso,
       };
 
-      // Seed initial empty floor record so admins can immediately add rooms in Stage 6
-      const defaultFloorId = generateNextId("FLR", floors, 300);
-      setRawProperties((prev) => [newProperty, ...prev]);
-      setFloors((prev) => [
-        ...prev,
-        {
-          id: defaultFloorId,
+      // Create the exact requested number of distinct floor records (0 = Ground Floor, 1 = First Floor, ...)
+      let nextFloorSeq = floors.reduce((max, item) => {
+        const parsed = Number.parseInt(item.id.replace(/\D/g, ""), 10);
+        return Number.isFinite(parsed) ? Math.max(max, parsed) : max;
+      }, 300);
+      const createdFloors: Floor[] = [];
+      const usedFloorNumbers = new Set<number>();
+      for (let floorNum = 0; floorNum < floorsCount; floorNum += 1) {
+        if (usedFloorNumbers.has(floorNum)) continue;
+        usedFloorNumbers.add(floorNum);
+        nextFloorSeq += 1;
+        createdFloors.push({
+          id: `FLR-${nextFloorSeq}`,
           propertyId: nextId,
-          name: "Ground Floor",
-          floorNumber: 0,
-        },
-      ]);
+          name: getFloorDisplayName(floorNum),
+          floorNumber: floorNum,
+        });
+      }
+
+      setRawProperties((prev) => [newProperty, ...prev]);
+      setFloors((prev) => [...prev, ...createdFloors]);
       setPropertyActivities((prev) => [
         {
           id: `PACT-${Date.now()}`,
           propertyId: nextId,
           title: "Property registered (demo)",
-          detail: `Linked under ${owner.businessName} (${owner.id}). Initial Ground Floor created.`,
+          detail: `Linked under ${owner.businessName} (${owner.id}). Created ${createdFloors.length} floor record(s).`,
           timestamp: todayIso,
           category: "customer",
         },
@@ -1172,7 +1390,7 @@ export function CustomersProvider({ children }: { children: React.ReactNode }) {
           id: `ACT-C-${Date.now() + 1}`,
           customerId: owner.id,
           title: "New property added",
-          detail: `Registered ${newProperty.name} (${nextId}) in ${newProperty.address.city}.`,
+          detail: `Registered ${newProperty.name} (${nextId}) in ${newProperty.address.city} with ${createdFloors.length} floor(s).`,
           timestamp: todayIso,
           category: "property",
         },
@@ -1181,7 +1399,7 @@ export function CustomersProvider({ children }: { children: React.ReactNode }) {
 
       recordActivity({
         action: "Property Created",
-        description: `Registered property "${newProperty.name}" (${nextId}) under ${owner.businessName}.`,
+        description: `Registered property "${newProperty.name}" (${nextId}) under ${owner.businessName} with ${createdFloors.length} floor(s).`,
         module: "properties",
         category: "property_management",
         actionType: "create",
@@ -1191,17 +1409,37 @@ export function CustomersProvider({ children }: { children: React.ReactNode }) {
         customerId: owner.id,
         propertyId: nextId,
         newValue: PROPERTY_STATUS_LABELS[newProperty.status],
-        metadata: { city: newProperty.address.city },
+        metadata: {
+          city: newProperty.address.city,
+          floorsCreated: createdFloors.length,
+        },
       });
 
-      notify(`Property ${newProperty.name} (${nextId}) added under ${owner.ownerName}.`);
+      notify(
+        `Property ${newProperty.name} (${nextId}) added under ${owner.ownerName} with ${createdFloors.length} floor(s).`,
+      );
       return { ok: true, data: newProperty };
     },
-    [customers, rawProperties, floors, recordActivity, notify],
+    [
+      canDo,
+      customers,
+      rawProperties,
+      floors,
+      recordAccessDenied,
+      recordActivity,
+      notify,
+    ],
   );
 
   const updateProperty = useCallback(
     (id: string, input: PropertyFormInput): MutationResult<Property> => {
+      if (!canDo("properties", "edit")) {
+        recordAccessDenied("properties", `/properties/${id}`);
+        const msg = "Permission denied: your role cannot edit properties.";
+        notify(msg);
+        return { ok: false, error: msg };
+      }
+
       const existing = rawProperties.find((p) => p.id === id);
       if (!existing) return { ok: false, error: "Property record not found." };
 
@@ -1272,11 +1510,19 @@ export function CustomersProvider({ children }: { children: React.ReactNode }) {
       notify(`Updated property ${updated.name} (${id}).`);
       return { ok: true, data: updated };
     },
-    [rawProperties, recordActivity, notify],
+    [canDo, rawProperties, recordAccessDenied, recordActivity, notify],
   );
 
   const changePropertyStatus = useCallback(
     (id: string, nextStatus: PropertyStatus): MutationResult<Property> => {
+      if (!canDo("properties", "suspend_activate")) {
+        recordAccessDenied("properties", `/properties/${id}`);
+        const msg =
+          "Permission denied: your role cannot change property status.";
+        notify(msg);
+        return { ok: false, error: msg };
+      }
+
       const existing = rawProperties.find((p) => p.id === id);
       if (!existing) return { ok: false, error: "Property record not found." };
 
@@ -1321,12 +1567,19 @@ export function CustomersProvider({ children }: { children: React.ReactNode }) {
       );
       return { ok: true, data: updated };
     },
-    [rawProperties, recordActivity, notify],
+    [canDo, rawProperties, recordAccessDenied, recordActivity, notify],
   );
 
   // --- Floor Mutations ---
   const addFloor = useCallback(
     (input: FloorFormInput): MutationResult<Floor> => {
+      if (!canDo("rooms-beds", "create")) {
+        recordAccessDenied("rooms-beds", "/rooms-beds");
+        const msg = "Permission denied: your role cannot create floors.";
+        notify(msg);
+        return { ok: false, error: msg };
+      }
+
       const property = rawProperties.find((p) => p.id === input.propertyId);
       if (!property) {
         return { ok: false, error: "Select a valid property." };
@@ -1362,14 +1615,34 @@ export function CustomersProvider({ children }: { children: React.ReactNode }) {
       };
 
       setFloors((prev) => [...prev, newFloor]);
+      recordActivity({
+        action: "Floor Created",
+        description: `Added floor "${name}" (Floor ${floorNum}) to ${property.name}.`,
+        module: "rooms-beds",
+        category: "rooms_beds",
+        actionType: "create",
+        entityType: "floor",
+        entityId: newFloor.id,
+        entityLabel: name,
+        customerId: property.customerId,
+        propertyId: property.id,
+        newValue: `Floor ${floorNum}`,
+      });
       notify(`Added "${name}" to ${property.name}.`);
       return { ok: true, data: newFloor };
     },
-    [rawProperties, floors, notify],
+    [canDo, rawProperties, floors, recordAccessDenied, recordActivity, notify],
   );
 
   const updateFloor = useCallback(
     (id: string, input: FloorFormInput): MutationResult<Floor> => {
+      if (!canDo("rooms-beds", "edit")) {
+        recordAccessDenied("rooms-beds", "/rooms-beds");
+        const msg = "Permission denied: your role cannot edit floors.";
+        notify(msg);
+        return { ok: false, error: msg };
+      }
+
       const existing = floors.find((f) => f.id === id);
       if (!existing) return { ok: false, error: "Floor not found." };
 
@@ -1399,14 +1672,49 @@ export function CustomersProvider({ children }: { children: React.ReactNode }) {
 
       const updated: Floor = { ...existing, name, floorNumber: floorNum };
       setFloors((prev) => prev.map((f) => (f.id === id ? updated : f)));
+
+      const property = rawProperties.find((p) => p.id === existing.propertyId);
+      const diff = summarizeFieldDiff([
+        { label: "Name", before: existing.name, after: name },
+        {
+          label: "Floor Number",
+          before: String(existing.floorNumber),
+          after: String(floorNum),
+        },
+      ]);
+      recordActivity({
+        action: "Floor Updated",
+        description:
+          diff.changedLabels.length > 0
+            ? `Updated floor "${name}" (${diff.changedLabels.join(", ")}).`
+            : `Saved details for floor "${name}".`,
+        module: "rooms-beds",
+        category: "rooms_beds",
+        actionType: "update",
+        entityType: "floor",
+        entityId: id,
+        entityLabel: name,
+        customerId: property?.customerId ?? null,
+        propertyId: existing.propertyId,
+        previousValue: diff.previousValue,
+        newValue: diff.newValue,
+      });
+
       notify(`Updated floor "${name}".`);
       return { ok: true, data: updated };
     },
-    [floors, notify],
+    [canDo, floors, rawProperties, recordAccessDenied, recordActivity, notify],
   );
 
   const deleteEmptyFloor = useCallback(
     (id: string): MutationResult<Floor> => {
+      if (!canDo("rooms-beds", "edit")) {
+        recordAccessDenied("rooms-beds", "/rooms-beds");
+        const msg = "Permission denied: your role cannot remove floors.";
+        notify(msg);
+        return { ok: false, error: msg };
+      }
+
       const existing = floors.find((f) => f.id === id);
       if (!existing) return { ok: false, error: "Floor not found." };
 
@@ -1418,16 +1726,38 @@ export function CustomersProvider({ children }: { children: React.ReactNode }) {
         };
       }
 
+      const property = rawProperties.find((p) => p.id === existing.propertyId);
       setFloors((prev) => prev.filter((f) => f.id !== id));
+      recordActivity({
+        action: "Empty Floor Removed",
+        description: `Removed empty floor "${existing.name}" (Floor ${existing.floorNumber}) from ${property?.name ?? existing.propertyId}.`,
+        module: "rooms-beds",
+        category: "rooms_beds",
+        actionType: "status_change",
+        entityType: "floor",
+        entityId: id,
+        entityLabel: existing.name,
+        customerId: property?.customerId ?? null,
+        propertyId: existing.propertyId,
+        previousValue: `Floor ${existing.floorNumber}`,
+        newValue: "Removed",
+      });
       notify(`Removed empty floor "${existing.name}".`);
       return { ok: true, data: existing };
     },
-    [floors, rooms, notify],
+    [canDo, floors, rooms, rawProperties, recordAccessDenied, recordActivity, notify],
   );
 
   // --- Room Mutations ---
   const addRoom = useCallback(
     (input: RoomFormInput): MutationResult<Room> => {
+      if (!canDo("rooms-beds", "create")) {
+        recordAccessDenied("rooms-beds", "/rooms-beds");
+        const msg = "Permission denied: your role cannot create rooms.";
+        notify(msg);
+        return { ok: false, error: msg };
+      }
+
       const property = rawProperties.find((p) => p.id === input.propertyId);
       const floor = floors.find(
         (f) => f.id === input.floorId && f.propertyId === input.propertyId,
@@ -1494,13 +1824,30 @@ export function CustomersProvider({ children }: { children: React.ReactNode }) {
       notify(`Added Room ${roomNumber} under ${floor.name} (${property.name}).`);
       return { ok: true, data: newRoom };
     },
-    [rawProperties, floors, rooms, recordActivity, notify],
+    [canDo, rawProperties, floors, rooms, recordAccessDenied, recordActivity, notify],
   );
 
   const updateRoom = useCallback(
     (id: string, input: RoomFormInput): MutationResult<Room> => {
+      if (!canDo("rooms-beds", "edit")) {
+        recordAccessDenied("rooms-beds", `/rooms-beds/${id}`);
+        const msg = "Permission denied: your role cannot edit rooms.";
+        notify(msg);
+        return { ok: false, error: msg };
+      }
+
       const existing = rooms.find((r) => r.id === id);
       if (!existing) return { ok: false, error: "Room not found." };
+
+      const targetFloor = floors.find(
+        (f) => f.id === input.floorId && f.propertyId === existing.propertyId,
+      );
+      if (!targetFloor) {
+        return {
+          ok: false,
+          error: "Select a valid floor belonging to the same property.",
+        };
+      }
 
       const roomNumber = input.roomNumber.trim();
       if (!roomNumber) return { ok: false, error: "Room number is required." };
@@ -1513,12 +1860,30 @@ export function CustomersProvider({ children }: { children: React.ReactNode }) {
         };
       }
 
-      const existingBedCount = beds.filter((b) => b.roomId === id).length;
+      const roomBeds = beds.filter((b) => b.roomId === id);
+      const existingBedCount = roomBeds.length;
       if (maxCap < existingBedCount) {
         return {
           ok: false,
           error: `Capacity cannot be lower than the ${existingBedCount} existing bed(s) configured in this room.`,
         };
+      }
+
+      // Protect occupied rooms from being switched to inactive or maintenance
+      if (input.status !== existing.status && input.status !== "active") {
+        const roomBedIds = new Set(roomBeds.map((b) => b.id));
+        const activeTenantsInRoom = tenants.filter(
+          (t) =>
+            isOccupyingStatus(t.tenancy.status) &&
+            (t.accommodation.roomId === id ||
+              (t.accommodation.bedId !== null && roomBedIds.has(t.accommodation.bedId))),
+        );
+        const occupiedBedCount = roomBeds.filter((b) => b.status === "occupied").length;
+        if (activeTenantsInRoom.length > 0 || occupiedBedCount > 0) {
+          const msg = `Cannot mark Room ${existing.roomNumber} as ${ROOM_STATUS_LABELS[input.status]} while ${Math.max(activeTenantsInRoom.length, occupiedBedCount)} active or notice-period tenant(s) occupy it. Transfer or move out tenants first.`;
+          notify(msg);
+          return { ok: false, error: msg };
+        }
       }
 
       const dup = rooms.some(
@@ -1534,9 +1899,12 @@ export function CustomersProvider({ children }: { children: React.ReactNode }) {
         };
       }
 
+      const floorChanged = targetFloor.id !== existing.floorId;
+      const previousFloor = floors.find((f) => f.id === existing.floorId);
       const todayIso = new Date().toISOString().slice(0, 10);
       const updated: Room = {
         ...existing,
+        floorId: targetFloor.id,
         roomNumber,
         roomType: input.roomType,
         maxCapacity: maxCap,
@@ -1546,16 +1914,108 @@ export function CustomersProvider({ children }: { children: React.ReactNode }) {
       };
 
       setRooms((prev) => prev.map((r) => (r.id === id ? updated : r)));
-      notify(`Updated Room ${roomNumber}.`);
+
+      // Cascade floor reassignment to room's beds and tenants without disturbing assignments
+      if (floorChanged) {
+        setBeds((prev) =>
+          prev.map((b) =>
+            b.roomId === id
+              ? { ...b, floorId: targetFloor.id, updatedAt: todayIso }
+              : b,
+          ),
+        );
+        setTenants((prev) =>
+          prev.map((t) =>
+            t.accommodation.roomId === id
+              ? {
+                  ...t,
+                  accommodation: {
+                    ...t.accommodation,
+                    floorId: targetFloor.id,
+                  },
+                  updatedAt: todayIso,
+                }
+              : t,
+          ),
+        );
+      }
+
+      const property = rawProperties.find((p) => p.id === existing.propertyId);
+      const diff = summarizeFieldDiff([
+        { label: "Room Number", before: existing.roomNumber, after: roomNumber },
+        {
+          label: "Floor",
+          before: previousFloor?.name ?? existing.floorId,
+          after: targetFloor.name,
+        },
+        {
+          label: "Capacity",
+          before: String(existing.maxCapacity),
+          after: String(maxCap),
+        },
+        {
+          label: "Status",
+          before: ROOM_STATUS_LABELS[existing.status],
+          after: ROOM_STATUS_LABELS[input.status],
+        },
+      ]);
+
+      recordActivity({
+        action: "Room Updated",
+        description:
+          diff.changedLabels.length > 0
+            ? `Updated Room ${roomNumber} in ${property?.name ?? existing.propertyId} (${diff.changedLabels.join(", ")}).`
+            : `Updated details for Room ${roomNumber} in ${property?.name ?? existing.propertyId}.`,
+        module: "rooms-beds",
+        category: "rooms_beds",
+        actionType: "update",
+        entityType: "room",
+        entityId: id,
+        entityLabel: `Room ${roomNumber}`,
+        customerId: property?.customerId ?? null,
+        propertyId: existing.propertyId,
+        previousValue: diff.previousValue,
+        newValue: diff.newValue,
+      });
+
+      notify(
+        floorChanged
+          ? `Updated Room ${roomNumber} and moved it to ${targetFloor.name}. Beds and tenant assignments preserved.`
+          : `Updated Room ${roomNumber}.`,
+      );
       return { ok: true, data: updated };
     },
-    [rooms, beds, notify],
+    [canDo, rooms, floors, beds, tenants, rawProperties, recordAccessDenied, recordActivity, notify],
   );
 
   const changeRoomStatus = useCallback(
     (id: string, nextStatus: RoomStatus): MutationResult<Room> => {
+      if (!canDo("rooms-beds", "suspend_activate")) {
+        recordAccessDenied("rooms-beds", `/rooms-beds/${id}`);
+        const msg = "Permission denied: your role cannot change room status.";
+        notify(msg);
+        return { ok: false, error: msg };
+      }
+
       const existing = rooms.find((r) => r.id === id);
       if (!existing) return { ok: false, error: "Room not found." };
+
+      if (nextStatus !== "active") {
+        const roomBeds = beds.filter((b) => b.roomId === id);
+        const roomBedIds = new Set(roomBeds.map((b) => b.id));
+        const activeTenantsInRoom = tenants.filter(
+          (t) =>
+            isOccupyingStatus(t.tenancy.status) &&
+            (t.accommodation.roomId === id ||
+              (t.accommodation.bedId !== null && roomBedIds.has(t.accommodation.bedId))),
+        );
+        const occupiedBedCount = roomBeds.filter((b) => b.status === "occupied").length;
+        if (activeTenantsInRoom.length > 0 || occupiedBedCount > 0) {
+          const msg = `Cannot mark Room ${existing.roomNumber} as ${ROOM_STATUS_LABELS[nextStatus]} while ${Math.max(activeTenantsInRoom.length, occupiedBedCount)} active or notice-period tenant(s) occupy it. Transfer or move out tenants first.`;
+          notify(msg);
+          return { ok: false, error: msg };
+        }
+      }
 
       const todayIso = new Date().toISOString().slice(0, 10);
       const updated: Room = {
@@ -1565,17 +2025,107 @@ export function CustomersProvider({ children }: { children: React.ReactNode }) {
       };
 
       setRooms((prev) => prev.map((r) => (r.id === id ? updated : r)));
+
+      const property = rawProperties.find((p) => p.id === existing.propertyId);
+      recordActivity({
+        action: "Room Status Changed",
+        description: `Changed Room ${existing.roomNumber} status from ${ROOM_STATUS_LABELS[existing.status]} to ${ROOM_STATUS_LABELS[nextStatus]}.`,
+        module: "rooms-beds",
+        category: "rooms_beds",
+        actionType: "status_change",
+        entityType: "room",
+        entityId: id,
+        entityLabel: `Room ${existing.roomNumber}`,
+        customerId: property?.customerId ?? null,
+        propertyId: existing.propertyId,
+        previousValue: ROOM_STATUS_LABELS[existing.status],
+        newValue: ROOM_STATUS_LABELS[nextStatus],
+      });
+
       notify(`Room ${existing.roomNumber} marked as ${ROOM_STATUS_LABELS[nextStatus]}.`);
       return { ok: true, data: updated };
     },
-    [rooms, notify],
+    [canDo, rooms, beds, tenants, rawProperties, recordAccessDenied, recordActivity, notify],
+  );
+
+  const deleteEmptyRoom = useCallback(
+    (id: string): MutationResult<Room> => {
+      if (!canDo("rooms-beds", "edit")) {
+        recordAccessDenied("rooms-beds", `/rooms-beds/${id}`);
+        const msg = "Permission denied: your role cannot remove rooms.";
+        notify(msg);
+        return { ok: false, error: msg };
+      }
+
+      const existing = rooms.find((r) => r.id === id);
+      if (!existing) return { ok: false, error: "Room not found." };
+
+      const roomBeds = beds.filter((b) => b.roomId === id);
+      if (roomBeds.length > 0) {
+        return {
+          ok: false,
+          error: `Cannot delete Room ${existing.roomNumber} because it contains ${roomBeds.length} configured bed(s). Remove unused beds first.`,
+        };
+      }
+
+      const hasTenantHistory = tenants.some(
+        (t) =>
+          t.accommodation.roomId === id ||
+          t.history.some(
+            (h) =>
+              h.propertyId === existing.propertyId &&
+              h.roomNumber.toLowerCase() === existing.roomNumber.toLowerCase(),
+          ),
+      );
+      if (hasTenantHistory) {
+        return {
+          ok: false,
+          error: `Cannot delete Room ${existing.roomNumber} because it has linked tenant or occupancy history. Mark it Inactive instead.`,
+        };
+      }
+
+      const property = rawProperties.find((p) => p.id === existing.propertyId);
+      setRooms((prev) => prev.filter((r) => r.id !== id));
+      recordActivity({
+        action: "Empty Room Removed",
+        description: `Deleted empty Room ${existing.roomNumber} from ${property?.name ?? existing.propertyId}.`,
+        module: "rooms-beds",
+        category: "rooms_beds",
+        actionType: "status_change",
+        entityType: "room",
+        entityId: id,
+        entityLabel: `Room ${existing.roomNumber}`,
+        customerId: property?.customerId ?? null,
+        propertyId: existing.propertyId,
+        previousValue: ROOM_STATUS_LABELS[existing.status],
+        newValue: "Removed",
+      });
+      notify(`Deleted empty Room ${existing.roomNumber}.`);
+      return { ok: true, data: existing };
+    },
+    [canDo, rooms, beds, tenants, rawProperties, recordAccessDenied, recordActivity, notify],
   );
 
   // --- Bed Mutations ---
   const addBed = useCallback(
     (roomId: string, input: BedFormInput): MutationResult<Bed> => {
+      if (!canDo("rooms-beds", "create")) {
+        recordAccessDenied("rooms-beds", `/rooms-beds/${roomId}`);
+        const msg = "Permission denied: your role cannot add beds.";
+        notify(msg);
+        return { ok: false, error: msg };
+      }
+
       const room = rooms.find((r) => r.id === roomId);
       if (!room) return { ok: false, error: "Room not found." };
+
+      if (input.status === "occupied") {
+        return {
+          ok: false,
+          error:
+            "Beds cannot be manually marked Occupied. Assign an active tenant in the Tenants module instead.",
+        };
+      }
 
       const roomBeds = beds.filter((b) => b.roomId === roomId);
       if (roomBeds.length >= room.maxCapacity) {
@@ -1596,7 +2146,6 @@ export function CustomersProvider({ children }: { children: React.ReactNode }) {
       }
 
       const todayIso = new Date().toISOString().slice(0, 10);
-      const isOccupied = input.status === "occupied";
       const newBed: Bed = {
         id: generateNextId("BED", beds, 500),
         roomId: room.id,
@@ -1605,27 +2154,46 @@ export function CustomersProvider({ children }: { children: React.ReactNode }) {
         label,
         status: input.status,
         occupancy: {
-          isOccupied,
+          isOccupied: false,
           tenantId: null,
-          tenantLabel: isOccupied
-            ? "Assigned occupant (demo — tenant links in Stage 7)"
-            : null,
-          sinceDate: isOccupied ? todayIso : null,
+          tenantLabel: null,
+          sinceDate: null,
         },
-        hasHistory: isOccupied,
+        hasHistory: false,
         notes: input.notes.trim(),
         updatedAt: todayIso,
       };
 
       setBeds((prev) => [...prev, newBed]);
+      const property = rawProperties.find((p) => p.id === room.propertyId);
+      recordActivity({
+        action: "Bed Created",
+        description: `Added bed "${label}" to Room ${room.roomNumber} in ${property?.name ?? room.propertyId}.`,
+        module: "rooms-beds",
+        category: "rooms_beds",
+        actionType: "create",
+        entityType: "bed",
+        entityId: newBed.id,
+        entityLabel: label,
+        customerId: property?.customerId ?? null,
+        propertyId: room.propertyId,
+        newValue: BED_STATUS_LABELS[newBed.status],
+      });
       notify(`Added bed "${label}" to Room ${room.roomNumber}.`);
       return { ok: true, data: newBed };
     },
-    [rooms, beds, notify],
+    [canDo, rooms, beds, rawProperties, recordAccessDenied, recordActivity, notify],
   );
 
   const generateBedsForRoom = useCallback(
     (roomId: string): MutationResult<Bed[]> => {
+      if (!canDo("rooms-beds", "create")) {
+        recordAccessDenied("rooms-beds", `/rooms-beds/${roomId}`);
+        const msg = "Permission denied: your role cannot generate beds.";
+        notify(msg);
+        return { ok: false, error: msg };
+      }
+
       const room = rooms.find((r) => r.id === roomId);
       if (!room) return { ok: false, error: "Room not found." };
 
@@ -1673,14 +2241,35 @@ export function CustomersProvider({ children }: { children: React.ReactNode }) {
       });
 
       setBeds((prev) => [...prev, ...created]);
+      const property = rawProperties.find((p) => p.id === room.propertyId);
+      recordActivity({
+        action: "Beds Generated",
+        description: `Generated ${created.length} available bed(s) (${newLabels.join(", ")}) for Room ${room.roomNumber}.`,
+        module: "rooms-beds",
+        category: "rooms_beds",
+        actionType: "create",
+        entityType: "room",
+        entityId: room.id,
+        entityLabel: `Room ${room.roomNumber}`,
+        customerId: property?.customerId ?? null,
+        propertyId: room.propertyId,
+        newValue: `${created.length} bed(s) added`,
+      });
       notify(`Generated ${created.length} bed(s) for Room ${room.roomNumber}.`);
       return { ok: true, data: created };
     },
-    [rooms, beds, notify],
+    [canDo, rooms, beds, rawProperties, recordAccessDenied, recordActivity, notify],
   );
 
   const updateBed = useCallback(
     (id: string, input: BedFormInput): MutationResult<Bed> => {
+      if (!canDo("rooms-beds", "edit")) {
+        recordAccessDenied("rooms-beds", "/rooms-beds");
+        const msg = "Permission denied: your role cannot edit beds.";
+        notify(msg);
+        return { ok: false, error: msg };
+      }
+
       const existing = beds.find((b) => b.id === id);
       if (!existing) return { ok: false, error: "Bed not found." };
 
@@ -1700,53 +2289,132 @@ export function CustomersProvider({ children }: { children: React.ReactNode }) {
         };
       }
 
+      const linkedTenant = tenants.find(
+        (t) =>
+          isOccupyingStatus(t.tenancy.status) &&
+          (t.accommodation.bedId === id ||
+            (existing.occupancy.tenantId !== null &&
+              t.id === existing.occupancy.tenantId)),
+      );
+
+      // Block manual assignment to Occupied for non-occupied beds
+      if (existing.status !== "occupied" && input.status === "occupied") {
+        return {
+          ok: false,
+          error:
+            "Beds cannot be manually marked Occupied. Assign an active tenant in the Tenants module instead.",
+        };
+      }
+
+      // Block releasing an occupied bed while an active/notice-period tenant remains assigned
+      if (
+        (existing.status === "occupied" || Boolean(linkedTenant)) &&
+        input.status !== "occupied"
+      ) {
+        const who = linkedTenant
+          ? `${linkedTenant.fullName} (${linkedTenant.id})`
+          : existing.occupancy.tenantLabel || "an assigned tenant";
+        const msg = `Cannot change bed "${existing.label}" to ${BED_STATUS_LABELS[input.status]} while ${who} is still assigned. Transfer or move out the tenant first to preserve tenancy history.`;
+        notify(msg);
+        return { ok: false, error: msg };
+      }
+
       const todayIso = new Date().toISOString().slice(0, 10);
-      const isOccupied = input.status === "occupied";
       const updated: Bed = {
         ...existing,
         label,
-        status: input.status,
-        occupancy: {
-          isOccupied,
-          tenantId: isOccupied ? existing.occupancy.tenantId : null,
-          tenantLabel: isOccupied
-            ? existing.occupancy.tenantLabel ??
-              "Assigned occupant (demo — tenant links in Stage 7)"
-            : null,
-          sinceDate: isOccupied ? existing.occupancy.sinceDate ?? todayIso : null,
-        },
-        hasHistory: existing.hasHistory || isOccupied,
+        status: existing.status === "occupied" ? "occupied" : input.status,
+        occupancy:
+          existing.status === "occupied" ? existing.occupancy : existing.occupancy,
+        hasHistory: existing.hasHistory,
         notes: input.notes.trim(),
         updatedAt: todayIso,
       };
 
       setBeds((prev) => prev.map((b) => (b.id === id ? updated : b)));
+
+      const property = rawProperties.find((p) => p.id === existing.propertyId);
+      const diff = summarizeFieldDiff([
+        { label: "Label", before: existing.label, after: label },
+        {
+          label: "Status",
+          before: BED_STATUS_LABELS[existing.status],
+          after: BED_STATUS_LABELS[updated.status],
+        },
+        { label: "Notes", before: existing.notes || "—", after: updated.notes || "—" },
+      ]);
+      recordActivity({
+        action: "Bed Updated",
+        description:
+          diff.changedLabels.length > 0
+            ? `Updated bed "${label}" (${diff.changedLabels.join(", ")}).`
+            : `Saved details for bed "${label}".`,
+        module: "rooms-beds",
+        category: "rooms_beds",
+        actionType: "update",
+        entityType: "bed",
+        entityId: id,
+        entityLabel: label,
+        customerId: property?.customerId ?? null,
+        propertyId: existing.propertyId,
+        previousValue: diff.previousValue,
+        newValue: diff.newValue,
+      });
+
       notify(`Updated bed "${label}".`);
       return { ok: true, data: updated };
     },
-    [beds, notify],
+    [canDo, beds, tenants, rawProperties, recordAccessDenied, recordActivity, notify],
   );
 
   const changeBedStatus = useCallback(
     (id: string, nextStatus: BedStatus): MutationResult<Bed> => {
+      if (!canDo("rooms-beds", "suspend_activate")) {
+        recordAccessDenied("rooms-beds", "/rooms-beds");
+        const msg = "Permission denied: your role cannot change bed status.";
+        notify(msg);
+        return { ok: false, error: msg };
+      }
+
       const existing = beds.find((b) => b.id === id);
       if (!existing) return { ok: false, error: "Bed not found." };
 
+      if (nextStatus === "occupied") {
+        return {
+          ok: false,
+          error:
+            "Beds cannot be manually marked Occupied. Assign an active tenant in the Tenants module instead.",
+        };
+      }
+
+      const linkedTenant = tenants.find(
+        (t) =>
+          isOccupyingStatus(t.tenancy.status) &&
+          (t.accommodation.bedId === id ||
+            (existing.occupancy.tenantId !== null &&
+              t.id === existing.occupancy.tenantId)),
+      );
+
+      if (existing.status === "occupied" || Boolean(linkedTenant)) {
+        const who = linkedTenant
+          ? `${linkedTenant.fullName} (${linkedTenant.id})`
+          : existing.occupancy.tenantLabel || "an assigned tenant";
+        const msg = `Cannot change bed "${existing.label}" to ${BED_STATUS_LABELS[nextStatus]} while ${who} is still assigned. Transfer or move out the tenant first to preserve tenancy history.`;
+        notify(msg);
+        return { ok: false, error: msg };
+      }
+
       const todayIso = new Date().toISOString().slice(0, 10);
-      const isOccupied = nextStatus === "occupied";
       const updated: Bed = {
         ...existing,
         status: nextStatus,
         occupancy: {
-          isOccupied,
-          tenantId: isOccupied ? existing.occupancy.tenantId : null,
-          tenantLabel: isOccupied
-            ? existing.occupancy.tenantLabel ??
-              "Assigned occupant (demo — tenant links in Stage 7)"
-            : null,
-          sinceDate: isOccupied ? existing.occupancy.sinceDate ?? todayIso : null,
+          isOccupied: false,
+          tenantId: null,
+          tenantLabel: null,
+          sinceDate: null,
         },
-        hasHistory: existing.hasHistory || isOccupied,
+        hasHistory: existing.hasHistory,
         updatedAt: todayIso,
       };
 
@@ -1770,27 +2438,55 @@ export function CustomersProvider({ children }: { children: React.ReactNode }) {
       notify(`Bed "${existing.label}" marked as ${BED_STATUS_LABELS[nextStatus]}.`);
       return { ok: true, data: updated };
     },
-    [beds, rawProperties, recordActivity, notify],
+    [canDo, beds, tenants, rawProperties, recordAccessDenied, recordActivity, notify],
   );
 
   const deleteUnusedBed = useCallback(
     (id: string): MutationResult<Bed> => {
+      if (!canDo("rooms-beds", "edit")) {
+        recordAccessDenied("rooms-beds", "/rooms-beds");
+        const msg = "Permission denied: your role cannot remove beds.";
+        notify(msg);
+        return { ok: false, error: msg };
+      }
+
       const existing = beds.find((b) => b.id === id);
       if (!existing) return { ok: false, error: "Bed not found." };
 
-      if (existing.status === "occupied" || existing.hasHistory) {
+      const linkedTenant = tenants.find((t) => t.accommodation.bedId === id);
+      if (
+        existing.status === "occupied" ||
+        existing.hasHistory ||
+        Boolean(existing.occupancy.tenantId) ||
+        Boolean(linkedTenant)
+      ) {
         return {
           ok: false,
           error:
-            "Cannot remove a bed that is occupied or has occupancy history. Set its status to Inactive instead.",
+            "Cannot remove a bed that is occupied, linked to a tenant, or has occupancy history. Transfer or move out any tenant first, or set its status to Inactive.",
         };
       }
 
       setBeds((prev) => prev.filter((b) => b.id !== id));
+      const parentProp = rawProperties.find((p) => p.id === existing.propertyId);
+      recordActivity({
+        action: "Unused Bed Removed",
+        description: `Removed unused bed "${existing.label}" from ${parentProp?.name ?? existing.propertyId}.`,
+        module: "rooms-beds",
+        category: "rooms_beds",
+        actionType: "status_change",
+        entityType: "bed",
+        entityId: id,
+        entityLabel: existing.label,
+        customerId: parentProp?.customerId ?? null,
+        propertyId: existing.propertyId,
+        previousValue: BED_STATUS_LABELS[existing.status],
+        newValue: "Removed",
+      });
       notify(`Removed unused bed "${existing.label}".`);
       return { ok: true, data: existing };
     },
-    [beds, notify],
+    [canDo, beds, tenants, rawProperties, recordAccessDenied, recordActivity, notify],
   );
 
   // --- Tenant & Bulk Import Mutations ---
@@ -2336,7 +3032,6 @@ export function CustomersProvider({ children }: { children: React.ReactNode }) {
       skippedCount: number;
       failedCount: number;
       duplicateWarnings: number;
-      onboardingId?: string;
     }): MutationResult<TenantImportJob> => {
       const property = rawProperties.find(
         (p) => p.id === params.propertyId && p.customerId === params.customerId,
@@ -2504,40 +3199,6 @@ export function CustomersProvider({ children }: { children: React.ReactNode }) {
       }
       setImportJobs((prev) => [job, ...prev]);
 
-      // Automatically record an import snapshot on linked onboarding record(s)
-      // WITHOUT auto-marking onboarding as completed.
-      const snapshot: OnboardingImportSnapshot = {
-        jobId: job.id,
-        fileName: job.fileName,
-        totalRows: job.totalProcessed,
-        importedCount: job.importedCount,
-        invalidCount: job.failedCount,
-        duplicateWarnings: job.duplicateWarnings,
-        reviewedAt: todayIso,
-      };
-      setOnboardingRecords((prev) =>
-        prev.map((rec) => {
-          const matchesTarget = params.onboardingId
-            ? rec.id === params.onboardingId
-            : rec.propertyId === property.id;
-          if (!matchesTarget) return rec;
-          return {
-            ...rec,
-            status:
-              rec.status === "not_started" || rec.status === "completed"
-                ? "in_progress"
-                : rec.status,
-            tenantImportReviewed: job.failedCount === 0,
-            importSnapshots: [snapshot, ...rec.importSnapshots],
-            updatedAt: todayIso,
-            verification:
-              rec.verification.confirmed && job.failedCount > 0
-                ? { ...rec.verification, confirmed: false, confirmedAt: null, confirmedBy: null }
-                : rec.verification,
-          };
-        }),
-      );
-
       recordActivity({
         action: "Bulk Tenant Import Completed",
         description: `Imported ${newTenants.length} tenant(s) into ${property.name} from "${params.fileName}".`,
@@ -2563,457 +3224,6 @@ export function CustomersProvider({ children }: { children: React.ReactNode }) {
       return { ok: true, data: job };
     },
     [rawProperties, rooms, beds, tenants, recordActivity, notify],
-  );
-
-  // --- Onboarding Selectors & Mutations (Stage 8) ---
-  const getOnboardingById = useCallback(
-    (id: string) => onboardingRecords.find((r) => r.id === id),
-    [onboardingRecords],
-  );
-
-  const getOnboardingByCustomerId = useCallback(
-    (customerId: string) =>
-      onboardingRecords.filter((r) => r.customerId === customerId),
-    [onboardingRecords],
-  );
-
-  const getOnboardingByPropertyId = useCallback(
-    (propertyId: string) =>
-      onboardingRecords.filter((r) => r.propertyId === propertyId),
-    [onboardingRecords],
-  );
-
-  const createOnboarding = useCallback(
-    (params: {
-      customerId: string;
-      propertyId?: string | null;
-      expectedTenants?: number | null;
-      initialNote?: string;
-    }): MutationResult<OnboardingRecord> => {
-      const customer = customers.find((c) => c.id === params.customerId);
-      if (!customer) {
-        return { ok: false, error: "Select a valid registered customer." };
-      }
-
-      if (params.propertyId) {
-        const prop = rawProperties.find(
-          (p) => p.id === params.propertyId && p.customerId === customer.id,
-        );
-        if (!prop) {
-          return {
-            ok: false,
-            error: "Selected property does not belong to the chosen customer.",
-          };
-        }
-      }
-
-      const todayIso = new Date().toISOString().slice(0, 10);
-      const nextId = generateNextId("ONB", onboardingRecords, 100);
-      const noteText = params.initialNote?.trim() ?? "";
-
-      const record: OnboardingRecord = {
-        id: nextId,
-        customerId: customer.id,
-        propertyId: params.propertyId ?? null,
-        expectedTenants:
-          typeof params.expectedTenants === "number" && params.expectedTenants >= 0
-            ? params.expectedTenants
-            : null,
-        status: params.propertyId ? "in_progress" : "not_started",
-        tenantImportReviewed: false,
-        importSnapshots: [],
-        checklist: createDefaultOnboardingChecklist(),
-        notes: noteText
-          ? [
-              {
-                id: `ONOTE-${Date.now()}`,
-                onboardingId: nextId,
-                content: noteText,
-                author: APP_CONFIG.demoAdmin.name,
-                createdAt: todayIso,
-              },
-            ]
-          : [],
-        verification: {
-          confirmed: false,
-          confirmedAt: null,
-          confirmedBy: null,
-          checks: {
-            customerExists: true,
-            propertyLinked: Boolean(params.propertyId),
-            floorsAndRoomsConfigured: false,
-            bedsConfigured: false,
-            tenantImportReviewed: false,
-            bedAssignmentsValid: Boolean(params.propertyId),
-            noCriticalErrors: true,
-          },
-        },
-        createdAt: todayIso,
-        updatedAt: todayIso,
-        completedAt: null,
-      };
-
-      setOnboardingRecords((prev) => [record, ...prev]);
-      recordActivity({
-        action: "Onboarding Created",
-        description: `Created onboarding record ${nextId} for ${customer.businessName}.`,
-        module: "onboarding",
-        category: "onboarding",
-        actionType: "create",
-        entityType: "onboarding",
-        entityId: nextId,
-        entityLabel: customer.businessName,
-        customerId: customer.id,
-        propertyId: params.propertyId ?? null,
-        newValue: params.propertyId ? "In Progress" : "Not Started",
-      });
-
-      notify(`Created onboarding record ${nextId} for ${customer.businessName}.`);
-      return { ok: true, data: record };
-    },
-    [customers, rawProperties, onboardingRecords, recordActivity, notify],
-  );
-
-  const linkOnboardingCustomer = useCallback(
-    (onboardingId: string, customerId: string): MutationResult<OnboardingRecord> => {
-      const existing = onboardingRecords.find((r) => r.id === onboardingId);
-      if (!existing) return { ok: false, error: "Onboarding record not found." };
-      const customer = customers.find((c) => c.id === customerId);
-      if (!customer) return { ok: false, error: "Customer not found." };
-
-      const todayIso = new Date().toISOString().slice(0, 10);
-      const updated: OnboardingRecord = {
-        ...existing,
-        customerId: customer.id,
-        propertyId:
-          existing.propertyId &&
-          rawProperties.some(
-            (p) => p.id === existing.propertyId && p.customerId === customer.id,
-          )
-            ? existing.propertyId
-            : null,
-        updatedAt: todayIso,
-      };
-
-      setOnboardingRecords((prev) =>
-        prev.map((r) => (r.id === onboardingId ? updated : r)),
-      );
-      notify(`Linked ${onboardingId} to ${customer.businessName}.`);
-      return { ok: true, data: updated };
-    },
-    [onboardingRecords, customers, rawProperties, notify],
-  );
-
-  const linkOnboardingProperty = useCallback(
-    (
-      onboardingId: string,
-      propertyId: string | null,
-    ): MutationResult<OnboardingRecord> => {
-      const existing = onboardingRecords.find((r) => r.id === onboardingId);
-      if (!existing) return { ok: false, error: "Onboarding record not found." };
-
-      if (propertyId) {
-        const prop = rawProperties.find(
-          (p) => p.id === propertyId && p.customerId === existing.customerId,
-        );
-        if (!prop) {
-          return {
-            ok: false,
-            error: "Selected property does not belong to this customer.",
-          };
-        }
-      }
-
-      const todayIso = new Date().toISOString().slice(0, 10);
-      const updated: OnboardingRecord = {
-        ...existing,
-        propertyId,
-        status:
-          propertyId && existing.status === "not_started"
-            ? "in_progress"
-            : existing.status,
-        verification: propertyId
-          ? existing.verification
-          : {
-              ...existing.verification,
-              confirmed: false,
-              confirmedAt: null,
-              confirmedBy: null,
-            },
-        completedAt: propertyId ? existing.completedAt : null,
-        updatedAt: todayIso,
-      };
-
-      setOnboardingRecords((prev) =>
-        prev.map((r) => (r.id === onboardingId ? updated : r)),
-      );
-      notify(
-        propertyId
-          ? `Linked property ${propertyId} to onboarding ${onboardingId}.`
-          : `Unlinked property from onboarding ${onboardingId}.`,
-      );
-      return { ok: true, data: updated };
-    },
-    [onboardingRecords, rawProperties, notify],
-  );
-
-  const updateOnboardingExpectedTenants = useCallback(
-    (
-      onboardingId: string,
-      expectedTenants: number | null,
-    ): MutationResult<OnboardingRecord> => {
-      const existing = onboardingRecords.find((r) => r.id === onboardingId);
-      if (!existing) return { ok: false, error: "Onboarding record not found." };
-
-      const todayIso = new Date().toISOString().slice(0, 10);
-      const updated: OnboardingRecord = {
-        ...existing,
-        expectedTenants,
-        updatedAt: todayIso,
-      };
-      setOnboardingRecords((prev) =>
-        prev.map((r) => (r.id === onboardingId ? updated : r)),
-      );
-      return { ok: true, data: updated };
-    },
-    [onboardingRecords],
-  );
-
-  const markOnboardingImportReviewed = useCallback(
-    (onboardingId: string, reviewed: boolean): MutationResult<OnboardingRecord> => {
-      const existing = onboardingRecords.find((r) => r.id === onboardingId);
-      if (!existing) return { ok: false, error: "Onboarding record not found." };
-
-      const todayIso = new Date().toISOString().slice(0, 10);
-      const updated: OnboardingRecord = {
-        ...existing,
-        tenantImportReviewed: reviewed,
-        status:
-          reviewed && existing.status === "not_started"
-            ? "in_progress"
-            : existing.status,
-        verification: reviewed
-          ? existing.verification
-          : {
-              ...existing.verification,
-              confirmed: false,
-              confirmedAt: null,
-              confirmedBy: null,
-            },
-        completedAt: reviewed ? existing.completedAt : null,
-        updatedAt: todayIso,
-      };
-      setOnboardingRecords((prev) =>
-        prev.map((r) => (r.id === onboardingId ? updated : r)),
-      );
-      notify(
-        reviewed
-          ? `Marked tenant import as reviewed for ${onboardingId}.`
-          : `Tenant import review reset for ${onboardingId}.`,
-      );
-      return { ok: true, data: updated };
-    },
-    [onboardingRecords, notify],
-  );
-
-  const changeOnboardingStatus = useCallback(
-    (
-      onboardingId: string,
-      nextStatus: OnboardingStatus,
-    ): MutationResult<OnboardingRecord> => {
-      const existing = onboardingRecords.find((r) => r.id === onboardingId);
-      if (!existing) return { ok: false, error: "Onboarding record not found." };
-
-      if (nextStatus === "completed") {
-        const progress = computeOnboardingProgress(existing, {
-          customers,
-          properties: propertyRecords,
-          floors,
-          rooms,
-          beds,
-          tenants,
-        });
-        if (!progress.isValidForCompletion) {
-          return {
-            ok: false,
-            error:
-              "Cannot complete onboarding yet. Ensure Customer, Property, Floors/Rooms, Beds, and Tenant Import Review pass with zero critical errors.",
-          };
-        }
-      }
-
-      const todayIso = new Date().toISOString().slice(0, 10);
-      const updated: OnboardingRecord = {
-        ...existing,
-        status: nextStatus,
-        verification:
-          nextStatus === "completed"
-            ? existing.verification
-            : {
-                ...existing.verification,
-                confirmed: false,
-                confirmedAt: null,
-                confirmedBy: null,
-              },
-        completedAt: nextStatus === "completed" ? todayIso : null,
-        updatedAt: todayIso,
-      };
-      setOnboardingRecords((prev) =>
-        prev.map((r) => (r.id === onboardingId ? updated : r)),
-      );
-      recordActivity({
-        action: "Onboarding Status Changed",
-        description: `Onboarding ${onboardingId} moved from ${WORKFLOW_ONBOARDING_STATUS_LABELS[existing.status]} to ${WORKFLOW_ONBOARDING_STATUS_LABELS[nextStatus]}.`,
-        module: "onboarding",
-        category: "onboarding",
-        actionType: "status_change",
-        entityType: "onboarding",
-        entityId: onboardingId,
-        entityLabel: onboardingId,
-        customerId: existing.customerId,
-        propertyId: existing.propertyId,
-        previousValue: WORKFLOW_ONBOARDING_STATUS_LABELS[existing.status],
-        newValue: WORKFLOW_ONBOARDING_STATUS_LABELS[nextStatus],
-      });
-
-      notify(
-        `Onboarding ${onboardingId} marked as ${WORKFLOW_ONBOARDING_STATUS_LABELS[nextStatus]}. Customer account and records preserved.`,
-      );
-      return { ok: true, data: updated };
-    },
-    [onboardingRecords, customers, propertyRecords, floors, rooms, beds, tenants, recordActivity, notify],
-  );
-
-  const toggleOnboardingChecklistItem = useCallback(
-    (
-      onboardingId: string,
-      key: OnboardingChecklistKey,
-    ): MutationResult<OnboardingRecord> => {
-      const existing = onboardingRecords.find((r) => r.id === onboardingId);
-      if (!existing) return { ok: false, error: "Onboarding record not found." };
-
-      const todayIso = new Date().toISOString().slice(0, 10);
-      const updated: OnboardingRecord = {
-        ...existing,
-        checklist: existing.checklist.map((item) =>
-          item.key === key
-            ? {
-                ...item,
-                completed: !item.completed,
-                updatedAt: !item.completed ? todayIso : null,
-              }
-            : item,
-        ),
-        updatedAt: todayIso,
-      };
-      setOnboardingRecords((prev) =>
-        prev.map((r) => (r.id === onboardingId ? updated : r)),
-      );
-      return { ok: true, data: updated };
-    },
-    [onboardingRecords],
-  );
-
-  const addOnboardingNote = useCallback(
-    (onboardingId: string, content: string): MutationResult<OnboardingRecord> => {
-      const trimmed = content.trim();
-      if (!trimmed) {
-        return { ok: false, error: "Enter a note before saving." };
-      }
-      const existing = onboardingRecords.find((r) => r.id === onboardingId);
-      if (!existing) return { ok: false, error: "Onboarding record not found." };
-
-      const todayIso = new Date().toISOString().slice(0, 10);
-      const updated: OnboardingRecord = {
-        ...existing,
-        notes: [
-          {
-            id: `ONOTE-${Date.now()}`,
-            onboardingId,
-            content: trimmed,
-            author: APP_CONFIG.demoAdmin.name,
-            createdAt: todayIso,
-          },
-          ...existing.notes,
-        ],
-        updatedAt: todayIso,
-      };
-      setOnboardingRecords((prev) =>
-        prev.map((r) => (r.id === onboardingId ? updated : r)),
-      );
-      notify(`Internal note added to ${onboardingId}.`);
-      return { ok: true, data: updated };
-    },
-    [onboardingRecords, notify],
-  );
-
-  const completeOnboardingVerification = useCallback(
-    (onboardingId: string): MutationResult<OnboardingRecord> => {
-      const existing = onboardingRecords.find((r) => r.id === onboardingId);
-      if (!existing) return { ok: false, error: "Onboarding record not found." };
-
-      const ctx = {
-        customers,
-        properties: propertyRecords,
-        floors,
-        rooms,
-        beds,
-        tenants,
-      };
-      const checks = evaluateOnboardingVerificationChecks(existing, ctx);
-      const progress = computeOnboardingProgress(existing, ctx);
-
-      if (!progress.isValidForCompletion) {
-        return {
-          ok: false,
-          error:
-            "Verification checks are incomplete. Resolve all required stages and import errors before confirming completion.",
-        };
-      }
-
-      const todayIso = new Date().toISOString().slice(0, 10);
-      const updated: OnboardingRecord = {
-        ...existing,
-        status: "completed",
-        verification: {
-          confirmed: true,
-          confirmedAt: todayIso,
-          confirmedBy: APP_CONFIG.demoAdmin.name,
-          checks,
-        },
-        checklist: existing.checklist.map((item) =>
-          item.key === "customer_setup_verified"
-            ? { ...item, completed: true, updatedAt: todayIso }
-            : item,
-        ),
-        completedAt: todayIso,
-        updatedAt: todayIso,
-      };
-
-      setOnboardingRecords((prev) =>
-        prev.map((r) => (r.id === onboardingId ? updated : r)),
-      );
-      recordActivity({
-        action: "Onboarding Stage Completed",
-        description: `Verified and completed onboarding ${onboardingId} (100%). Customer account and subscription remain independent.`,
-        module: "onboarding",
-        category: "onboarding",
-        actionType: "verification",
-        entityType: "onboarding",
-        entityId: onboardingId,
-        entityLabel: onboardingId,
-        customerId: updated.customerId,
-        propertyId: updated.propertyId,
-        previousValue: "Pending Verification",
-        newValue: "Completed (100%)",
-      });
-
-      notify(
-        `Onboarding ${onboardingId} verified and marked Completed (100%). Customer account & subscription status remain unchanged.`,
-      );
-      return { ok: true, data: updated };
-    },
-    [onboardingRecords, customers, propertyRecords, floors, rooms, beds, tenants, recordActivity, notify],
   );
 
   // Explicit manual subscription lifecycle mutation (decoupled from payment verification)
@@ -3072,7 +3282,7 @@ export function CustomersProvider({ children }: { children: React.ReactNode }) {
           id: `ACT-C-${Date.now()}`,
           customerId: target.customerId,
           title: `Subscription marked ${SUBSCRIPTION_LIFECYCLE_LABELS[nextStatus]}`,
-          detail: `${target.id} (${target.planName}) updated manually by ${APP_CONFIG.demoAdmin.name}.`,
+          detail: `${target.id} (${target.planName}) updated manually by ${activeAdmin.name}.`,
           timestamp: today,
           category: "subscription",
         },
@@ -3100,7 +3310,7 @@ export function CustomersProvider({ children }: { children: React.ReactNode }) {
       );
       return { ok: true, data: updated };
     },
-    [subscriptions, recordActivity, notify],
+    [activeAdmin.name, subscriptions, recordActivity, notify],
   );
 
   // Stage 10: Record a new manual payment (never auto-verifies, never activates subscription)
@@ -3163,7 +3373,7 @@ export function CustomersProvider({ children }: { children: React.ReactNode }) {
             id: `VH-${nextId}-1`,
             action: "recorded",
             statusAfter: "pending_verification",
-            actor: APP_CONFIG.demoAdmin.name,
+            actor: activeAdmin.name,
             timestamp: today,
             notes:
               input.method === "upi"
@@ -3214,12 +3424,20 @@ export function CustomersProvider({ children }: { children: React.ReactNode }) {
       );
       return { ok: true, data: record };
     },
-    [customers, subscriptions, paymentRecords, recordActivity, notify],
+    [activeAdmin.name, customers, subscriptions, paymentRecords, recordActivity, notify],
   );
 
   // Stage 10: Manual payment verification — strictly NEVER activates/renews subscription
   const verifyPayment = useCallback(
     (paymentId: string, notes = ""): MutationResult<PaymentRecord> => {
+      if (!canDo("payments", "verify")) {
+        recordAccessDenied("payments", `/payments/${paymentId}`);
+        return {
+          ok: false,
+          error:
+            "Your current demo role does not have permission to verify payments.",
+        };
+      }
       const target = paymentRecords.find((p) => p.id === paymentId);
       if (!target) return { ok: false, error: "Payment record not found." };
       if (target.status !== "pending_verification") {
@@ -3229,11 +3447,12 @@ export function CustomersProvider({ children }: { children: React.ReactNode }) {
         };
       }
       const today = getTodayIsoDate();
+      const actor = activeAdmin.name;
       const updated: PaymentRecord = {
         ...target,
         status: "verified",
         verifiedAt: today,
-        verifiedBy: APP_CONFIG.demoAdmin.name,
+        verifiedBy: actor,
         rejectionReason: null,
         verificationHistory: [
           ...target.verificationHistory,
@@ -3241,11 +3460,11 @@ export function CustomersProvider({ children }: { children: React.ReactNode }) {
             id: `VH-${target.id}-${target.verificationHistory.length + 1}`,
             action: "verified",
             statusAfter: "verified",
-            actor: APP_CONFIG.demoAdmin.name,
+            actor,
             timestamp: today,
             notes:
               notes.trim() ||
-              `Manually verified by ${APP_CONFIG.demoAdmin.name}. Subscription status unchanged.`,
+              `Manually verified by ${actor}. Subscription status unchanged.`,
           },
         ],
         updatedAt: today,
@@ -3288,7 +3507,7 @@ export function CustomersProvider({ children }: { children: React.ReactNode }) {
       );
       return { ok: true, data: updated };
     },
-    [paymentRecords, recordActivity, notify],
+    [activeAdmin.name, canDo, paymentRecords, recordAccessDenied, recordActivity, notify],
   );
 
   // Stage 10: Reject payment — requires rejection reason, excluded from revenue
@@ -3298,6 +3517,14 @@ export function CustomersProvider({ children }: { children: React.ReactNode }) {
       reason: string,
       notes = "",
     ): MutationResult<PaymentRecord> => {
+      if (!canDo("payments", "verify")) {
+        recordAccessDenied("payments", `/payments/${paymentId}`);
+        return {
+          ok: false,
+          error:
+            "Your current demo role does not have permission to reject payments.",
+        };
+      }
       const target = paymentRecords.find((p) => p.id === paymentId);
       if (!target) return { ok: false, error: "Payment record not found." };
       if (target.status !== "pending_verification") {
@@ -3322,7 +3549,7 @@ export function CustomersProvider({ children }: { children: React.ReactNode }) {
             id: `VH-${target.id}-${target.verificationHistory.length + 1}`,
             action: "rejected",
             statusAfter: "rejected",
-            actor: APP_CONFIG.demoAdmin.name,
+            actor: activeAdmin.name,
             timestamp: today,
             notes: notes.trim()
               ? `${trimmedReason} — ${notes.trim()}`
@@ -3356,12 +3583,20 @@ export function CustomersProvider({ children }: { children: React.ReactNode }) {
       notify(`Payment ${target.id} rejected and excluded from revenue.`);
       return { ok: true, data: updated };
     },
-    [paymentRecords, recordActivity, notify],
+    [activeAdmin.name, canDo, paymentRecords, recordAccessDenied, recordActivity, notify],
   );
 
   // Stage 10: Mark pending payment as failed
   const markPaymentFailed = useCallback(
     (paymentId: string, reason: string): MutationResult<PaymentRecord> => {
+      if (!canDo("payments", "verify")) {
+        recordAccessDenied("payments", `/payments/${paymentId}`);
+        return {
+          ok: false,
+          error:
+            "Your current demo role does not have permission to update payment verification status.",
+        };
+      }
       const target = paymentRecords.find((p) => p.id === paymentId);
       if (!target) return { ok: false, error: "Payment record not found." };
       if (target.status !== "pending_verification") {
@@ -3382,7 +3617,7 @@ export function CustomersProvider({ children }: { children: React.ReactNode }) {
             id: `VH-${target.id}-${target.verificationHistory.length + 1}`,
             action: "failed",
             statusAfter: "failed",
-            actor: APP_CONFIG.demoAdmin.name,
+            actor: activeAdmin.name,
             timestamp: today,
             notes: trimmedReason,
           },
@@ -3414,12 +3649,20 @@ export function CustomersProvider({ children }: { children: React.ReactNode }) {
       notify(`Payment ${target.id} marked as failed.`);
       return { ok: true, data: updated };
     },
-    [paymentRecords, recordActivity, notify],
+    [activeAdmin.name, canDo, paymentRecords, recordAccessDenied, recordActivity, notify],
   );
 
   // Stage 10: Record administrative refund (no money transferred by app)
   const recordRefund = useCallback(
     (input: RecordRefundInput): MutationResult<RefundRecord> => {
+      if (!canDo("payments", "refund")) {
+        recordAccessDenied("payments", `/payments/${input.paymentId}`);
+        return {
+          ok: false,
+          error:
+            "Your current demo role does not have permission to record refunds.",
+        };
+      }
       const target = paymentRecords.find((p) => p.id === input.paymentId);
       if (!target) return { ok: false, error: "Original payment record not found." };
       if (
@@ -3465,7 +3708,7 @@ export function CustomersProvider({ children }: { children: React.ReactNode }) {
         refundDate: input.refundDate,
         transactionRef: input.transactionRef.trim(),
         internalNotes: input.internalNotes.trim(),
-        recordedBy: APP_CONFIG.demoAdmin.name,
+        recordedBy: activeAdmin.name,
         createdAt: today,
       };
 
@@ -3479,7 +3722,7 @@ export function CustomersProvider({ children }: { children: React.ReactNode }) {
             id: `VH-${target.id}-${target.verificationHistory.length + 1}`,
             action: "refund_recorded",
             statusAfter: nextStatus,
-            actor: APP_CONFIG.demoAdmin.name,
+            actor: activeAdmin.name,
             timestamp: today,
             notes: `Recorded ${refund.type} refund ${refund.id} (₹${roundedAmount.toLocaleString("en-IN")}) handled outside app.`,
           },
@@ -3514,7 +3757,7 @@ export function CustomersProvider({ children }: { children: React.ReactNode }) {
       );
       return { ok: true, data: refund };
     },
-    [paymentRecords, refundRecords, recordActivity, notify],
+    [activeAdmin.name, canDo, paymentRecords, refundRecords, recordAccessDenied, recordActivity, notify],
   );
 
   // Stage 11: Support Tickets mutations (history is strictly preserved/appended)
@@ -3671,7 +3914,7 @@ export function CustomersProvider({ children }: { children: React.ReactNode }) {
       }
 
       const nowTs = getNowTimestamp();
-      const actor = APP_CONFIG.demoAdmin.name;
+      const actor = activeAdmin.name;
       const msgId = `MSG-${target.id}-${target.messages.length + 1}`;
       const newMessage = {
         id: msgId,
@@ -3719,7 +3962,7 @@ export function CustomersProvider({ children }: { children: React.ReactNode }) {
       );
       return { ok: true, data: updated };
     },
-    [supportTickets, notify],
+    [activeAdmin.name, supportTickets, notify],
   );
 
   const assignTicket = useCallback(
@@ -3831,7 +4074,7 @@ export function CustomersProvider({ children }: { children: React.ReactNode }) {
       }
 
       const nowTs = getNowTimestamp();
-      const actor = APP_CONFIG.demoAdmin.name;
+      const actor = activeAdmin.name;
       const isReopen =
         (target.status === "resolved" || target.status === "closed") &&
         nextStatus === "open";
@@ -3901,7 +4144,7 @@ export function CustomersProvider({ children }: { children: React.ReactNode }) {
       notify(`${target.id} updated to ${TICKET_STATUS_LABELS[nextStatus]}.`);
       return { ok: true, data: updated };
     },
-    [supportTickets, recordActivity, notify],
+    [activeAdmin.name, supportTickets, recordActivity, notify],
   );
 
   const changeTicketPriority = useCallback(
@@ -3915,7 +4158,7 @@ export function CustomersProvider({ children }: { children: React.ReactNode }) {
       if (target.priority === nextPriority) return { ok: true, data: target };
 
       const nowTs = getNowTimestamp();
-      const actor = APP_CONFIG.demoAdmin.name;
+      const actor = activeAdmin.name;
       const desc = `Priority changed from ${TICKET_PRIORITY_LABELS[target.priority]} to ${TICKET_PRIORITY_LABELS[nextPriority]}.`;
       const updated: SupportTicket = {
         ...target,
@@ -3955,7 +4198,7 @@ export function CustomersProvider({ children }: { children: React.ReactNode }) {
       notify(`${target.id} priority set to ${TICKET_PRIORITY_LABELS[nextPriority]}.`);
       return { ok: true, data: updated };
     },
-    [supportTickets, recordActivity, notify],
+    [activeAdmin.name, supportTickets, recordActivity, notify],
   );
 
   const changeTicketCategory = useCallback(
@@ -3968,7 +4211,7 @@ export function CustomersProvider({ children }: { children: React.ReactNode }) {
       if (target.category === nextCategory) return { ok: true, data: target };
 
       const nowTs = getNowTimestamp();
-      const actor = APP_CONFIG.demoAdmin.name;
+      const actor = activeAdmin.name;
       const updated: SupportTicket = {
         ...target,
         category: nextCategory,
@@ -3991,7 +4234,7 @@ export function CustomersProvider({ children }: { children: React.ReactNode }) {
       notify(`${target.id} category updated to ${TICKET_CATEGORY_LABELS[nextCategory]}.`);
       return { ok: true, data: updated };
     },
-    [supportTickets, notify],
+    [activeAdmin.name, supportTickets, notify],
   );
 
   // =========================================================================
@@ -4535,6 +4778,7 @@ export function CustomersProvider({ children }: { children: React.ReactNode }) {
       addRoom,
       updateRoom,
       changeRoomStatus,
+      deleteEmptyRoom,
       beds,
       getBedsByRoomId,
       getAvailableBedsByRoomId,
@@ -4556,19 +4800,6 @@ export function CustomersProvider({ children }: { children: React.ReactNode }) {
       startNoticePeriod,
       markTenantMovedOut,
       executeBulkImport,
-      onboardingRecords,
-      getOnboardingById,
-      getOnboardingByCustomerId,
-      getOnboardingByPropertyId,
-      createOnboarding,
-      linkOnboardingCustomer,
-      linkOnboardingProperty,
-      updateOnboardingExpectedTenants,
-      markOnboardingImportReviewed,
-      changeOnboardingStatus,
-      toggleOnboardingChecklistItem,
-      addOnboardingNote,
-      completeOnboardingVerification,
       subscriptions,
       getSubscriptionById,
       getSubscriptionsByCustomerId,
@@ -4621,6 +4852,11 @@ export function CustomersProvider({ children }: { children: React.ReactNode }) {
       getActivityLogsByPaymentId,
       getActivityLogsByTicketId,
       getActivityLogsByAdminUserId,
+      settings,
+      exportHistory,
+      updateSettingsSection,
+      resetSettingsSection,
+      recordExportHistory,
       notify,
     }),
     [
@@ -4655,6 +4891,7 @@ export function CustomersProvider({ children }: { children: React.ReactNode }) {
       addRoom,
       updateRoom,
       changeRoomStatus,
+      deleteEmptyRoom,
       beds,
       getBedsByRoomId,
       getAvailableBedsByRoomId,
@@ -4676,19 +4913,6 @@ export function CustomersProvider({ children }: { children: React.ReactNode }) {
       startNoticePeriod,
       markTenantMovedOut,
       executeBulkImport,
-      onboardingRecords,
-      getOnboardingById,
-      getOnboardingByCustomerId,
-      getOnboardingByPropertyId,
-      createOnboarding,
-      linkOnboardingCustomer,
-      linkOnboardingProperty,
-      updateOnboardingExpectedTenants,
-      markOnboardingImportReviewed,
-      changeOnboardingStatus,
-      toggleOnboardingChecklistItem,
-      addOnboardingNote,
-      completeOnboardingVerification,
       subscriptions,
       getSubscriptionById,
       getSubscriptionsByCustomerId,
@@ -4741,6 +4965,11 @@ export function CustomersProvider({ children }: { children: React.ReactNode }) {
       getActivityLogsByPaymentId,
       getActivityLogsByTicketId,
       getActivityLogsByAdminUserId,
+      settings,
+      exportHistory,
+      updateSettingsSection,
+      resetSettingsSection,
+      recordExportHistory,
       notify,
     ],
   );

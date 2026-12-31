@@ -1,25 +1,24 @@
 import type { Metadata } from "next";
-import { ModulePlaceholderPage } from "@/components/shared";
+import { Suspense } from "react";
+import { SettingsPageView } from "@/components/settings";
+import { LoadingSpinner, PageContainer } from "@/components/ui";
 
 export const metadata: Metadata = {
-  title: "Settings",
+  title: "Settings & System Configuration",
+  description:
+    "Manage BinRo Admin general settings, business details, regional defaults, operational preferences, and demo exports.",
 };
 
 export default function SettingsPage() {
   return (
-    <ModulePlaceholderPage
-      id="settings"
-      sectionTitle="Administration"
-      title="Settings"
-      description="Manage platform configuration, preferences, and integrations."
-      plannedCapabilities={[
-        "Organization profile & branding",
-        "Notification preferences",
-        "Billing & tax defaults",
-        "Shared Supabase integration settings",
-        "API & webhook controls",
-        "Environment safety indicators",
-      ]}
-    />
+    <Suspense
+      fallback={
+        <PageContainer className="flex min-h-[320px] items-center justify-center bg-background">
+          <LoadingSpinner label="Loading settings..." />
+        </PageContainer>
+      }
+    >
+      <SettingsPageView />
+    </Suspense>
   );
 }

@@ -293,9 +293,7 @@ function buildInitialStructure(): {
             occupancy: {
               isOccupied,
               tenantId: null,
-              tenantLabel: isOccupied
-                ? "Assigned occupant (demo — tenant links in Stage 7)"
-                : null,
+              tenantLabel: isOccupied ? "Occupied" : null,
               sinceDate: isOccupied ? "2026-01-20" : null,
             },
             hasHistory: isOccupied || status === "inactive",

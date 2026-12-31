@@ -25,13 +25,15 @@ export type {
   CustomerActivityEntry,
   CustomerBusinessType,
   CustomerFormInput,
-  CustomerOnboardingStatus,
   CustomerPaymentSample,
   CustomerPropertyRecord,
+  CustomerSetupSummary,
   CustomerSortField,
   CustomerSubscriptionStatus,
   CustomerSummary,
   CustomerSupportSample,
+  PropertySetupStatus,
+  SetupStatus,
   SortDirection,
 } from "./customer";
 
@@ -80,22 +82,6 @@ export type {
   TenantSortField,
   TenantSummary,
 } from "./tenant";
-
-export type {
-  OnboardingChecklistItem,
-  OnboardingChecklistKey,
-  OnboardingImportSnapshot,
-  OnboardingNote,
-  OnboardingProgress,
-  OnboardingRecord,
-  OnboardingSortField,
-  OnboardingStage,
-  OnboardingStageStatus,
-  OnboardingStatus,
-  OnboardingSummary,
-  OnboardingVerification,
-  OnboardingVerificationChecks,
-} from "./onboarding";
 
 export type {
   SubscriptionBillingCycle,
@@ -204,3 +190,27 @@ export type {
   ActivitySortField,
   RecordActivityInput,
 } from "./activity";
+
+export type {
+  BusinessInfoSettings,
+  CustomerOnboardingSettings,
+  DateFormatOption,
+  EditableSettingsSectionKey,
+  ExportDatasetType,
+  ExportHistoryRecord,
+  ExportStatus,
+  GeneralSettings,
+  NotificationPreferences,
+  NumberFormatOption,
+  PaymentSettings,
+  RefundRecordingPreference,
+  RegionalSettings,
+  SettingsSectionKey,
+  SettingsSectionMeta,
+  SettingsValidationErrors,
+  SubscriptionSettings,
+  SupportAssignmentPreference,
+  SupportSettings,
+  SystemSettings,
+  TimeFormatOption,
+} from "./settings";

@@ -37,13 +37,14 @@ export function ExportReportMenu({ payload, onExported }: ExportReportMenuProps)
     <div ref={menuRef} className="no-print relative">
       <Button
         variant="primary"
-        size="md"
+        size="sm"
+        className="h-9 px-3.5"
         aria-expanded={open}
         aria-haspopup="menu"
         onClick={() => setOpen((prev) => !prev)}
       >
-        <Download className="h-4 w-4" aria-hidden="true" />
-        Export Report
+        <Download className="h-3.5 w-3.5" aria-hidden="true" />
+        Export
         <ChevronDown className="h-3.5 w-3.5 opacity-80" aria-hidden="true" />
       </Button>
 

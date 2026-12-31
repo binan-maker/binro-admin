@@ -31,7 +31,7 @@ function SidebarContent({
   onCloseMobile?: () => void;
 }) {
   const pathname = usePathname();
-  const { canDo } = useCustomers();
+  const { canDo, settings } = useCustomers();
 
   const visibleSections = NAV_SECTIONS.map((section) => ({
     ...section,
@@ -52,10 +52,14 @@ function SidebarContent({
         <Link
           href="/"
           onClick={onNavigate}
-          aria-label="BinRo Admin Overview"
+          aria-label={`${settings.general.applicationName} Overview`}
           className="flex min-w-0 items-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
         >
-          <BrandMark collapsed={collapsed} />
+          <BrandMark
+            collapsed={collapsed}
+            appName={settings.general.applicationName}
+            logoLabel={settings.general.logoPlaceholderLabel}
+          />
         </Link>
 
         {onCloseMobile ? (
@@ -79,7 +83,7 @@ function SidebarContent({
           {visibleSections.map((section) => (
             <div key={section.id} className="space-y-1">
               {!collapsed ? (
-                <p className="px-2.5 pb-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-subtle-foreground">
+                <p className="px-2.5 pb-1 text-[11px] font-medium text-subtle-foreground">
                   {section.title}
                 </p>
               ) : (

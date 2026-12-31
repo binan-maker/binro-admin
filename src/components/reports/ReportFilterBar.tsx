@@ -58,7 +58,7 @@ export function ReportFilterBar({
     { value: "", label: "All Customers" },
     ...customers.map((c) => ({
       value: c.id,
-      label: `${c.ownerName} (${c.businessName})`,
+      label: c.ownerName,
     })),
   ];
 
@@ -66,137 +66,154 @@ export function ReportFilterBar({
     { value: "", label: "All Properties" },
     ...filteredProperties.map((p) => ({
       value: p.id,
-      label: `${p.name} (${p.address.city})`,
+      label: p.name,
     })),
   ];
 
   return (
-    <div className="no-print rounded-xl border border-border bg-surface p-4 shadow-subtle">
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-        <div className="grid flex-1 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+    <div className="no-print flex flex-wrap items-center gap-2">
+      <div className="w-[170px]">
+        <Select
+          aria-label="Customer"
+          className="h-9 text-xs"
+          value={filters.customerId}
+          options={customerOptions}
+          onChange={(e) => {
+            const nextCustomerId = e.target.value;
+            const currentPropValid =
+              !filters.propertyId ||
+              !nextCustomerId ||
+              properties.some(
+                (p) =>
+                  p.id === filters.propertyId &&
+                  p.customerId === nextCustomerId,
+              );
+            onChange({
+              customerId: nextCustomerId,
+              propertyId: currentPropValid ? filters.propertyId : "",
+            });
+          }}
+        />
+      </div>
+
+      {showPropertyFilter ? (
+        <div className="w-[180px]">
           <Select
-            label="Customer"
-            value={filters.customerId}
-            options={customerOptions}
-            onChange={(e) => {
-              const nextCustomerId = e.target.value;
-              const currentPropValid =
-                !filters.propertyId ||
-                !nextCustomerId ||
-                properties.some(
-                  (p) =>
-                    p.id === filters.propertyId &&
-                    p.customerId === nextCustomerId,
-                );
-              onChange({
-                customerId: nextCustomerId,
-                propertyId: currentPropValid ? filters.propertyId : "",
-              });
-            }}
+            aria-label="Property"
+            className="h-9 text-xs"
+            value={filters.propertyId}
+            options={propertyOptions}
+            onChange={(e) => onChange({ propertyId: e.target.value })}
           />
+        </div>
+      ) : null}
 
-          {showPropertyFilter ? (
-            <Select
-              label="Property"
-              value={filters.propertyId}
-              options={propertyOptions}
-              onChange={(e) => onChange({ propertyId: e.target.value })}
-            />
-          ) : null}
+      {showSubscriptionStatus ? (
+        <div className="w-[155px]">
+          <Select
+            aria-label="Subscription Status"
+            className="h-9 text-xs"
+            value={filters.subscriptionStatus}
+            options={[
+              { value: "", label: "All Statuses" },
+              ...SUBSCRIPTION_LIFECYCLE_OPTIONS,
+            ]}
+            onChange={(e) =>
+              onChange({
+                subscriptionStatus: e.target.value as
+                  | ""
+                  | SubscriptionLifecycleStatus,
+              })
+            }
+          />
+        </div>
+      ) : null}
 
-          {showSubscriptionStatus ? (
+      {showPaymentFilters ? (
+        <>
+          <div className="w-[160px]">
             <Select
-              label="Subscription Status"
-              value={filters.subscriptionStatus}
+              aria-label="Payment Status"
+              className="h-9 text-xs"
+              value={filters.paymentStatus}
               options={[
                 { value: "", label: "All Statuses" },
-                ...SUBSCRIPTION_LIFECYCLE_OPTIONS,
+                ...PAYMENT_STATUS_OPTIONS,
               ]}
               onChange={(e) =>
                 onChange({
-                  subscriptionStatus: e.target.value as
-                    | ""
-                    | SubscriptionLifecycleStatus,
+                  paymentStatus: e.target.value as "" | PaymentStatus,
                 })
               }
             />
-          ) : null}
+          </div>
+          <div className="w-[150px]">
+            <Select
+              aria-label="Payment Method"
+              className="h-9 text-xs"
+              value={filters.paymentMethod}
+              options={[
+                { value: "", label: "All Methods" },
+                ...PAYMENT_METHOD_OPTIONS,
+              ]}
+              onChange={(e) =>
+                onChange({
+                  paymentMethod: e.target.value as "" | PaymentMethod,
+                })
+              }
+            />
+          </div>
+        </>
+      ) : null}
 
-          {showPaymentFilters ? (
-            <>
-              <Select
-                label="Payment Status"
-                value={filters.paymentStatus}
-                options={[
-                  { value: "", label: "All Payment Statuses" },
-                  ...PAYMENT_STATUS_OPTIONS,
-                ]}
-                onChange={(e) =>
-                  onChange({
-                    paymentStatus: e.target.value as "" | PaymentStatus,
-                  })
-                }
-              />
-              <Select
-                label="Payment Method"
-                value={filters.paymentMethod}
-                options={[
-                  { value: "", label: "All Methods" },
-                  ...PAYMENT_METHOD_OPTIONS,
-                ]}
-                onChange={(e) =>
-                  onChange({
-                    paymentMethod: e.target.value as "" | PaymentMethod,
-                  })
-                }
-              />
-            </>
-          ) : null}
+      {showTicketFilters ? (
+        <>
+          <div className="w-[155px]">
+            <Select
+              aria-label="Status"
+              className="h-9 text-xs"
+              value={filters.ticketStatus}
+              options={[
+                { value: "", label: "All Statuses" },
+                ...TICKET_STATUS_OPTIONS,
+              ]}
+              onChange={(e) =>
+                onChange({
+                  ticketStatus: e.target.value as "" | TicketStatus,
+                })
+              }
+            />
+          </div>
+          <div className="w-[145px]">
+            <Select
+              aria-label="Priority"
+              className="h-9 text-xs"
+              value={filters.ticketPriority}
+              options={[
+                { value: "", label: "All Priorities" },
+                ...TICKET_PRIORITY_OPTIONS,
+              ]}
+              onChange={(e) =>
+                onChange({
+                  ticketPriority: e.target.value as "" | TicketPriority,
+                })
+              }
+            />
+          </div>
+        </>
+      ) : null}
 
-          {showTicketFilters ? (
-            <>
-              <Select
-                label="Ticket Status"
-                value={filters.ticketStatus}
-                options={[
-                  { value: "", label: "All Ticket Statuses" },
-                  ...TICKET_STATUS_OPTIONS,
-                ]}
-                onChange={(e) =>
-                  onChange({
-                    ticketStatus: e.target.value as "" | TicketStatus,
-                  })
-                }
-              />
-              <Select
-                label="Ticket Priority"
-                value={filters.ticketPriority}
-                options={[
-                  { value: "", label: "All Priorities" },
-                  ...TICKET_PRIORITY_OPTIONS,
-                ]}
-                onChange={(e) =>
-                  onChange({
-                    ticketPriority: e.target.value as "" | TicketPriority,
-                  })
-                }
-              />
-            </>
-          ) : null}
-        </div>
-
-        <div className="flex shrink-0 items-center justify-end">
-          <Button
-            variant="outline"
-            size="md"
-            onClick={onReset}
-            disabled={!hasActiveFilters}
-          >
-            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-            Reset Filters
-          </Button>
-        </div>
-      </div>
+      {hasActiveFilters ? (
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={onReset}
+          className="h-9 px-2.5 text-xs text-muted-foreground hover:text-foreground"
+        >
+          <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+          Reset
+        </Button>
+      ) : null}
     </div>
   );
 }

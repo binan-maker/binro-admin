@@ -220,7 +220,6 @@ export function PaymentsListView() {
       <SectionHeading
         as="h1"
         title="Payments & Revenue"
-        description="Track BinRo software subscription payments, manual UPI verification, refunds, and net revenue."
         action={
           <Button
             variant="primary"
@@ -242,8 +241,7 @@ export function PaymentsListView() {
           </strong>{" "}
           This module tracks payments from PG owners for BinRo software
           subscriptions — not tenant rent, security deposits, or tenant refunds.
-          Pending, rejected, and failed payments are excluded from revenue. Demo
-          records only (no payment gateway or Supabase connected).
+          Pending, rejected, and failed payments are excluded from revenue.
         </span>
       </SurfaceCard>
 

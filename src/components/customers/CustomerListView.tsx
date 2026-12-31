@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import {
   ArrowDown,
   ArrowUp,
@@ -9,10 +10,8 @@ import {
   Building2,
   ChevronLeft,
   ChevronRight,
-  Eye,
   MoreHorizontal,
   Pencil,
-  Plus,
   RotateCcw,
 } from "lucide-react";
 import {
@@ -26,24 +25,24 @@ import {
   SurfaceCard,
 } from "@/components/ui";
 import {
-  ACCOUNT_STATUS_LABELS,
-  ACCOUNT_STATUS_VARIANTS,
-  ONBOARDING_STATUS_LABELS,
+  SETUP_STATUS_FILTER_OPTIONS,
   SUBSCRIPTION_STATUS_LABELS,
   SUBSCRIPTION_STATUS_VARIANTS,
+  computeAllCustomerSetupSummaries,
   computeCustomerSummary,
   formatShortDate,
 } from "@/lib";
 import type {
   Customer,
   CustomerAccountStatus,
-  CustomerOnboardingStatus,
   CustomerSortField,
   CustomerSubscriptionStatus,
+  SetupStatus,
   SortDirection,
 } from "@/types";
 import { useCustomers } from "./CustomersProvider";
 import { CustomerSummaryCards } from "./CustomerSummaryCards";
+import { SetupAttentionCard } from "./SetupAttentionCard";
 import { CustomerFormModal } from "./CustomerFormModal";
 import {
   CustomerStatusConfirm,
@@ -53,26 +52,32 @@ import {
 const PAGE_SIZE = 8;
 
 const ACCOUNT_FILTER_OPTIONS = [
-  { value: "all", label: "All Account Statuses" },
+  { value: "all", label: "Account: All" },
   { value: "active", label: "Active" },
   { value: "inactive", label: "Inactive" },
   { value: "suspended", label: "Suspended" },
 ] as const;
 
 const SUBSCRIPTION_FILTER_OPTIONS = [
-  { value: "all", label: "All Subscriptions" },
+  { value: "all", label: "Subscription: All" },
   { value: "active", label: "Active" },
   { value: "expired", label: "Expired" },
   { value: "pending", label: "Pending" },
   { value: "not_assigned", label: "Not Assigned" },
 ] as const;
 
-const ONBOARDING_FILTER_OPTIONS = [
-  { value: "all", label: "All Onboarding" },
-  { value: "completed", label: "Completed" },
-  { value: "in_progress", label: "In Progress" },
-  { value: "pending", label: "Pending" },
-] as const;
+type SetupFilterValue = "all" | "incomplete" | SetupStatus;
+
+function isValidSetupFilter(value: string | null): value is SetupFilterValue {
+  return (
+    value === "incomplete" ||
+    value === "property_not_created" ||
+    value === "rooms_not_added" ||
+    value === "beds_not_configured" ||
+    value === "tenants_not_added" ||
+    value === "setup_complete"
+  );
+}
 
 function SortIcon({
   field,
@@ -85,13 +90,13 @@ function SortIcon({
 }) {
   if (activeField !== field) {
     return (
-      <ArrowUpDown className="h-3.5 w-3.5 text-subtle-foreground" aria-hidden="true" />
+      <ArrowUpDown className="h-3 w-3 text-subtle-foreground" aria-hidden="true" />
     );
   }
   return direction === "asc" ? (
-    <ArrowUp className="h-3.5 w-3.5 text-brand" aria-hidden="true" />
+    <ArrowUp className="h-3 w-3 text-brand" aria-hidden="true" />
   ) : (
-    <ArrowDown className="h-3.5 w-3.5 text-brand" aria-hidden="true" />
+    <ArrowDown className="h-3 w-3 text-brand" aria-hidden="true" />
   );
 }
 
@@ -107,13 +112,12 @@ function RowActionMenu({
   const [open, setOpen] = useState(false);
 
   return (
-    <div className="relative inline-flex items-center gap-1">
+    <div className="relative inline-flex items-center justify-end gap-1">
       <Link
         href={`/customers/${customer.id}`}
-        className="inline-flex h-8 items-center gap-1 rounded-lg border border-border bg-surface px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-surface-muted"
+        className="inline-flex h-7 items-center rounded-md px-2 text-xs font-medium text-brand transition-colors hover:bg-brand-subtle"
       >
-        <Eye className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
-        <span>View</span>
+        View
       </Link>
 
       <div className="relative">
@@ -124,7 +128,7 @@ function RowActionMenu({
           aria-label={`More actions for ${customer.ownerName}`}
           aria-expanded={open}
           aria-haspopup="menu"
-          className="flex h-8 w-8 items-center justify-center rounded-lg border border-border bg-surface text-muted-foreground transition-colors hover:bg-surface-muted hover:text-foreground"
+          className="flex h-7 w-7 items-center justify-center rounded-md text-subtle-foreground transition-colors hover:bg-surface-muted hover:text-foreground"
         >
           <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
         </button>
@@ -212,10 +216,16 @@ function RowActionMenu({
 }
 
 export function CustomerListView() {
+  const searchParams = useSearchParams();
+  const initialSetupParam = searchParams.get("setup");
+
   const {
     customers,
-    getPropertiesByCustomerId,
-    addCustomer,
+    propertyRecords,
+    floors,
+    rooms,
+    beds,
+    tenants,
     updateCustomer,
     changeAccountStatus,
   } = useCustomers();
@@ -225,32 +235,39 @@ export function CustomerListView() {
   const [subscriptionFilter, setSubscriptionFilter] = useState<
     "all" | CustomerSubscriptionStatus
   >("all");
-  const [onboardingFilter, setOnboardingFilter] = useState<
-    "all" | CustomerOnboardingStatus
-  >("all");
+  const [setupFilter, setSetupFilter] = useState<SetupFilterValue>(() =>
+    isValidSetupFilter(initialSetupParam) ? initialSetupParam : "all",
+  );
   const [sortField, setSortField] = useState<CustomerSortField>("joinedDate");
   const [sortDirection, setSortDirection] = useState<SortDirection>("desc");
   const [currentPage, setCurrentPage] = useState(1);
 
-  const [createOpen, setCreateOpen] = useState(false);
   const [editingCustomer, setEditingCustomer] = useState<Customer | null>(null);
   const [pendingStatus, setPendingStatus] = useState<PendingStatusChange | null>(null);
 
-  const summary = useMemo(() => computeCustomerSummary(customers), [customers]);
+  const setupSummaries = useMemo(
+    () =>
+      computeAllCustomerSetupSummaries(
+        customers,
+        propertyRecords,
+        floors,
+        rooms,
+        beds,
+        tenants,
+      ),
+    [customers, propertyRecords, floors, rooms, beds, tenants],
+  );
 
-  const propertyCountByCustomer = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const customer of customers) {
-      map.set(customer.id, getPropertiesByCustomerId(customer.id).length);
-    }
-    return map;
-  }, [customers, getPropertiesByCustomerId]);
+  const summary = useMemo(
+    () => computeCustomerSummary(customers, setupSummaries),
+    [customers, setupSummaries],
+  );
 
   const hasActiveFilters =
     searchQuery.trim().length > 0 ||
     accountFilter !== "all" ||
     subscriptionFilter !== "all" ||
-    onboardingFilter !== "all";
+    setupFilter !== "all";
 
   const filteredAndSorted = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -265,11 +282,14 @@ export function CustomerListView() {
       ) {
         return false;
       }
-      if (
-        onboardingFilter !== "all" &&
-        customer.onboardingStatus !== onboardingFilter
-      ) {
-        return false;
+      if (setupFilter !== "all") {
+        const setup = setupSummaries.get(customer.id);
+        if (!setup) return false;
+        if (setupFilter === "incomplete") {
+          if (setup.status === "setup_complete") return false;
+        } else if (setup.status !== setupFilter) {
+          return false;
+        }
       }
 
       if (!q) return true;
@@ -287,8 +307,8 @@ export function CustomerListView() {
       const multiplier = sortDirection === "asc" ? 1 : -1;
       switch (sortField) {
         case "properties": {
-          const countA = propertyCountByCustomer.get(a.id) ?? 0;
-          const countB = propertyCountByCustomer.get(b.id) ?? 0;
+          const countA = setupSummaries.get(a.id)?.propertiesCount ?? 0;
+          const countB = setupSummaries.get(b.id)?.propertiesCount ?? 0;
           return (countA - countB) * multiplier;
         }
         case "id":
@@ -307,10 +327,10 @@ export function CustomerListView() {
     searchQuery,
     accountFilter,
     subscriptionFilter,
-    onboardingFilter,
+    setupFilter,
+    setupSummaries,
     sortField,
     sortDirection,
-    propertyCountByCustomer,
   ]);
 
   const totalPages = Math.max(1, Math.ceil(filteredAndSorted.length / PAGE_SIZE));
@@ -334,38 +354,24 @@ export function CustomerListView() {
     setSearchQuery("");
     setAccountFilter("all");
     setSubscriptionFilter("all");
-    setOnboardingFilter("all");
+    setSetupFilter("all");
     setCurrentPage(1);
   };
 
   return (
     <PageContainer className="space-y-6">
       {/* Header */}
-      <SectionHeading
-        as="h1"
-        title="Customers"
-        description="Manage PG owners and businesses registered with BinRo."
-        action={
-          <Button
-            variant="primary"
-            size="md"
-            onClick={() => setCreateOpen(true)}
-          >
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            Add Customer
-          </Button>
-        }
-      />
+      <SectionHeading as="h1" title="Customers" />
 
-      {/* 5 Dynamic Summary Cards */}
+      {/* 5 Live Summary Cards */}
       <CustomerSummaryCards summary={summary} />
 
       {/* Search, Filters & Table */}
       <SurfaceCard padded={false} className="overflow-hidden bg-surface">
         {/* Toolbar */}
-        <div className="space-y-3 border-b border-border p-4 sm:p-5">
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
-            <div className="md:col-span-5">
+        <div className="border-b border-border px-4 py-3.5 sm:px-5">
+          <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center">
+            <div className="lg:max-w-sm lg:flex-1">
               <SearchInput
                 value={searchQuery}
                 onChange={(e) => {
@@ -376,12 +382,13 @@ export function CustomerListView() {
                   setSearchQuery("");
                   setCurrentPage(1);
                 }}
-                placeholder="Search by owner, business, email, phone, or ID..."
+                placeholder="Search customers..."
                 aria-label="Search customers"
+                className="h-9"
               />
             </div>
 
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3 md:col-span-7">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 lg:ml-auto lg:flex lg:items-center">
               <Select
                 aria-label="Filter by account status"
                 value={accountFilter}
@@ -392,6 +399,7 @@ export function CustomerListView() {
                   );
                   setCurrentPage(1);
                 }}
+                className="h-9 text-[13px] lg:w-[144px]"
               />
               <Select
                 aria-label="Filter by subscription status"
@@ -403,45 +411,31 @@ export function CustomerListView() {
                   );
                   setCurrentPage(1);
                 }}
+                className="h-9 text-[13px] lg:w-[160px]"
               />
               <Select
-                aria-label="Filter by onboarding status"
-                value={onboardingFilter}
-                options={ONBOARDING_FILTER_OPTIONS}
+                aria-label="Filter by setup status"
+                value={setupFilter === "incomplete" ? "all" : setupFilter}
+                options={SETUP_STATUS_FILTER_OPTIONS.filter(
+                  (opt) => opt.value !== "incomplete",
+                )}
                 onChange={(e) => {
-                  setOnboardingFilter(
-                    e.target.value as "all" | CustomerOnboardingStatus,
-                  );
+                  setSetupFilter(e.target.value as SetupFilterValue);
                   setCurrentPage(1);
                 }}
+                className="h-9 text-[13px] lg:w-[186px]"
               />
+              {hasActiveFilters ? (
+                <button
+                  type="button"
+                  onClick={clearFilters}
+                  className="inline-flex h-9 shrink-0 items-center justify-center gap-1 rounded-lg px-2 text-xs font-medium text-brand transition-colors hover:bg-brand-subtle"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                  Clear
+                </button>
+              ) : null}
             </div>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-            <span>
-              Showing{" "}
-              <strong className="font-semibold text-foreground tabular-nums">
-                {filteredAndSorted.length}
-              </strong>{" "}
-              of{" "}
-              <strong className="font-semibold text-foreground tabular-nums">
-                {customers.length}
-              </strong>{" "}
-              demo customers · Account status and subscription status are tracked
-              independently.
-            </span>
-
-            {hasActiveFilters ? (
-              <button
-                type="button"
-                onClick={clearFilters}
-                className="inline-flex items-center gap-1 font-medium text-brand transition-opacity hover:opacity-80"
-              >
-                <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                Clear filters
-              </button>
-            ) : null}
           </div>
         </div>
 
@@ -461,14 +455,14 @@ export function CustomerListView() {
           <>
             {/* Desktop / Tablet Data Table */}
             <div className="hidden overflow-x-auto md:block">
-              <table className="w-full min-w-[1040px] border-collapse text-left text-sm">
+              <table className="w-full min-w-[920px] border-collapse text-left text-[13px]">
                 <thead>
-                  <tr className="border-b border-border bg-surface text-xs font-medium text-muted-foreground">
-                    <th className="whitespace-nowrap px-4 py-3">
+                  <tr className="border-b border-border bg-surface text-[11.5px] font-medium text-muted-foreground">
+                    <th className="whitespace-nowrap px-4 py-3 sm:pl-5">
                       <button
                         type="button"
                         onClick={() => toggleSort("id")}
-                        className="inline-flex items-center gap-1 hover:text-foreground"
+                        className="inline-flex items-center gap-1 transition-colors hover:text-foreground"
                       >
                         Customer ID
                         <SortIcon
@@ -482,7 +476,7 @@ export function CustomerListView() {
                       <button
                         type="button"
                         onClick={() => toggleSort("ownerName")}
-                        className="inline-flex items-center gap-1 hover:text-foreground"
+                        className="inline-flex items-center gap-1 transition-colors hover:text-foreground"
                       >
                         Owner Name
                         <SortIcon
@@ -496,7 +490,7 @@ export function CustomerListView() {
                       <button
                         type="button"
                         onClick={() => toggleSort("businessName")}
-                        className="inline-flex items-center gap-1 hover:text-foreground"
+                        className="inline-flex items-center gap-1 transition-colors hover:text-foreground"
                       >
                         Business Name
                         <SortIcon
@@ -512,7 +506,7 @@ export function CustomerListView() {
                       <button
                         type="button"
                         onClick={() => toggleSort("properties")}
-                        className="inline-flex items-center gap-1 hover:text-foreground"
+                        className="inline-flex items-center gap-1 transition-colors hover:text-foreground"
                       >
                         Properties
                         <SortIcon
@@ -523,12 +517,11 @@ export function CustomerListView() {
                       </button>
                     </th>
                     <th className="whitespace-nowrap px-4 py-3">Subscription</th>
-                    <th className="whitespace-nowrap px-4 py-3">Account</th>
                     <th className="whitespace-nowrap px-4 py-3">
                       <button
                         type="button"
                         onClick={() => toggleSort("joinedDate")}
-                        className="inline-flex items-center gap-1 hover:text-foreground"
+                        className="inline-flex items-center gap-1 transition-colors hover:text-foreground"
                       >
                         Joined Date
                         <SortIcon
@@ -538,45 +531,42 @@ export function CustomerListView() {
                         />
                       </button>
                     </th>
-                    <th className="whitespace-nowrap px-4 py-3 text-right">
+                    <th className="whitespace-nowrap px-4 py-3 text-right sm:pr-5">
                       Actions
                     </th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-border">
+                <tbody className="divide-y divide-border/70">
                   {paginatedCustomers.map((customer) => {
                     const propertyCount =
-                      propertyCountByCustomer.get(customer.id) ?? 0;
+                      setupSummaries.get(customer.id)?.propertiesCount ?? 0;
 
                     return (
                       <tr
                         key={customer.id}
-                        className="bg-surface transition-colors hover:bg-surface-muted/60"
+                        className="bg-surface transition-colors hover:bg-[#f7f9fc]"
                       >
-                        <td className="whitespace-nowrap px-4 py-3 font-mono text-xs font-medium text-foreground tabular-nums">
+                        <td className="whitespace-nowrap px-4 py-3 font-mono text-[12px] text-muted-foreground tabular-nums sm:pl-5">
                           {customer.id}
                         </td>
                         <td className="whitespace-nowrap px-4 py-3">
                           <Link
                             href={`/customers/${customer.id}`}
-                            className="font-medium text-foreground hover:text-brand hover:underline"
+                            className="font-medium text-foreground transition-colors hover:text-brand"
                           >
                             {customer.ownerName}
                           </Link>
-                          <p className="text-[11px] text-subtle-foreground">
-                            Onboarding: {ONBOARDING_STATUS_LABELS[customer.onboardingStatus]}
-                          </p>
                         </td>
-                        <td className="max-w-[180px] truncate px-4 py-3 text-muted-foreground">
+                        <td className="max-w-[190px] truncate px-4 py-3 text-foreground/90">
                           {customer.businessName}
                         </td>
-                        <td className="max-w-[180px] truncate px-4 py-3 text-xs text-muted-foreground">
+                        <td className="max-w-[200px] truncate px-4 py-3 text-[12.5px] text-muted-foreground">
                           {customer.email || "—"}
                         </td>
-                        <td className="whitespace-nowrap px-4 py-3 font-mono text-xs text-muted-foreground tabular-nums">
+                        <td className="whitespace-nowrap px-4 py-3 font-mono text-[12px] text-muted-foreground tabular-nums">
                           {customer.phone || "—"}
                         </td>
-                        <td className="whitespace-nowrap px-4 py-3 text-right font-mono text-xs font-medium text-foreground tabular-nums">
+                        <td className="whitespace-nowrap px-4 py-3 text-right font-mono text-[12.5px] font-medium text-foreground tabular-nums">
                           {propertyCount}
                         </td>
                         <td className="whitespace-nowrap px-4 py-3">
@@ -592,19 +582,10 @@ export function CustomerListView() {
                             ]}
                           </StatusTag>
                         </td>
-                        <td className="whitespace-nowrap px-4 py-3">
-                          <StatusTag
-                            variant={
-                              ACCOUNT_STATUS_VARIANTS[customer.accountStatus]
-                            }
-                          >
-                            {ACCOUNT_STATUS_LABELS[customer.accountStatus]}
-                          </StatusTag>
-                        </td>
-                        <td className="whitespace-nowrap px-4 py-3 font-mono text-xs text-muted-foreground tabular-nums">
+                        <td className="whitespace-nowrap px-4 py-3 font-mono text-[12px] text-muted-foreground tabular-nums">
                           {formatShortDate(customer.joinedDate)}
                         </td>
-                        <td className="whitespace-nowrap px-4 py-3 text-right">
+                        <td className="whitespace-nowrap px-4 py-3 text-right sm:pr-5">
                           <RowActionMenu
                             customer={customer}
                             onEdit={(c) => setEditingCustomer(c)}
@@ -621,10 +602,10 @@ export function CustomerListView() {
             </div>
 
             {/* Mobile Responsive Card List */}
-            <ul className="divide-y divide-border md:hidden">
+            <ul className="divide-y divide-border/70 md:hidden">
               {paginatedCustomers.map((customer) => {
                 const propertyCount =
-                  propertyCountByCustomer.get(customer.id) ?? 0;
+                  setupSummaries.get(customer.id)?.propertiesCount ?? 0;
 
                 return (
                   <li key={customer.id} className="space-y-3 bg-surface p-4">
@@ -632,7 +613,7 @@ export function CustomerListView() {
                       <div className="min-w-0">
                         <Link
                           href={`/customers/${customer.id}`}
-                          className="text-sm font-semibold text-foreground hover:text-brand"
+                          className="text-sm font-medium text-foreground transition-colors hover:text-brand"
                         >
                           {customer.ownerName}
                         </Link>
@@ -642,13 +623,17 @@ export function CustomerListView() {
                         </p>
                       </div>
                       <StatusTag
-                        variant={ACCOUNT_STATUS_VARIANTS[customer.accountStatus]}
+                        variant={
+                          SUBSCRIPTION_STATUS_VARIANTS[
+                            customer.subscriptionStatus
+                          ]
+                        }
                       >
-                        {ACCOUNT_STATUS_LABELS[customer.accountStatus]}
+                        {SUBSCRIPTION_STATUS_LABELS[customer.subscriptionStatus]}
                       </StatusTag>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2 text-xs text-muted-foreground">
+                    <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-xs text-muted-foreground">
                       <div className="truncate">{customer.email || "—"}</div>
                       <div className="text-right font-mono tabular-nums">
                         {customer.phone || "—"}
@@ -659,22 +644,12 @@ export function CustomerListView() {
                           {propertyCount}
                         </span>
                       </div>
-                      <div className="text-right">
-                        Joined: {formatShortDate(customer.joinedDate)}
+                      <div className="text-right font-mono tabular-nums">
+                        {formatShortDate(customer.joinedDate)}
                       </div>
                     </div>
 
-                    <div className="flex items-center justify-between gap-2 pt-1">
-                      <StatusTag
-                        variant={
-                          SUBSCRIPTION_STATUS_VARIANTS[
-                            customer.subscriptionStatus
-                          ]
-                        }
-                      >
-                        Sub: {SUBSCRIPTION_STATUS_LABELS[customer.subscriptionStatus]}
-                      </StatusTag>
-
+                    <div className="flex items-center justify-end pt-0.5">
                       <RowActionMenu
                         customer={customer}
                         onEdit={(c) => setEditingCustomer(c)}
@@ -686,25 +661,26 @@ export function CustomerListView() {
               })}
             </ul>
 
-            {/* Pagination Footer */}
-            <div className="flex flex-col items-center justify-between gap-3 border-t border-border bg-surface px-4 py-3 text-xs text-muted-foreground sm:flex-row sm:px-5">
+            {/* Minimal Pagination Footer */}
+            <div className="flex items-center justify-between gap-3 border-t border-border bg-surface px-4 py-3 text-xs text-muted-foreground sm:px-5">
               <span>
                 Page{" "}
-                <strong className="font-semibold text-foreground tabular-nums">
+                <strong className="font-medium text-foreground tabular-nums">
                   {safePage}
                 </strong>{" "}
                 of{" "}
-                <strong className="font-semibold text-foreground tabular-nums">
+                <strong className="font-medium text-foreground tabular-nums">
                   {totalPages}
                 </strong>
               </span>
 
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5">
                 <Button
                   variant="outline"
                   size="sm"
                   disabled={safePage <= 1}
                   onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                  className="h-8 px-2.5 text-xs"
                 >
                   <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
                   Previous
@@ -716,6 +692,7 @@ export function CustomerListView() {
                   onClick={() =>
                     setCurrentPage((p) => Math.min(totalPages, p + 1))
                   }
+                  className="h-8 px-2.5 text-xs"
                 >
                   Next
                   <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -726,12 +703,10 @@ export function CustomerListView() {
         )}
       </SurfaceCard>
 
-      {/* Add Customer Modal */}
-      <CustomerFormModal
-        open={createOpen}
-        mode="create"
-        onClose={() => setCreateOpen(false)}
-        onSubmit={(input) => addCustomer(input)}
+      {/* Setup Attention Section */}
+      <SetupAttentionCard
+        customers={customers}
+        setupSummaries={setupSummaries}
       />
 
       {/* Edit Customer Modal */}

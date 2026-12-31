@@ -72,13 +72,6 @@ export const PERMISSION_MODULES: readonly PermissionModuleDefinition[] = [
     description: "Tenant records, transfers, and bulk imports.",
   },
   {
-    key: "onboarding",
-    label: "Onboarding",
-    routePrefix: "/onboarding",
-    applicableActions: ["view", "create", "edit", "assign", "verify"],
-    description: "Guided PG owner onboarding workflow.",
-  },
-  {
     key: "subscriptions",
     label: "Subscriptions",
     routePrefix: "/subscriptions",
@@ -107,25 +100,11 @@ export const PERMISSION_MODULES: readonly PermissionModuleDefinition[] = [
     description: "Operational, revenue, and support reporting.",
   },
   {
-    key: "admin-users",
-    label: "Admin Users & Roles",
-    routePrefix: "/admin-users",
-    applicableActions: [
-      "view",
-      "create",
-      "edit",
-      "assign",
-      "suspend_activate",
-      "manage_permissions",
-    ],
-    description: "Internal admin team, roles, and permission matrix.",
-  },
-  {
     key: "activity-logs",
     label: "Activity Logs",
     routePrefix: "/activity-logs",
     applicableActions: ["view", "export"],
-    description: "Admin activity history (demo records).",
+    description: "Administrative action history.",
   },
   {
     key: "settings",
